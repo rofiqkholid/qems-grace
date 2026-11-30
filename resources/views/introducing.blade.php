@@ -331,34 +331,25 @@
             return;
         }
 
-        // Panggil API Kemendesa Libur Nasional
-        let apiUrl = `https://api.kemendesa.link/libur-nasional/api/holidays/${year}.json`;
+        // Panggil API Nager.Date Public Holidays Indonesia
+        let apiUrl = `https://date.nager.at/api/v3/PublicHolidays/${year}/ID`;
         
         fetch(apiUrl)
             .then(res => res.json())
-            .then(response => {
+            .then(list => {
                 holidaysData[year] = {};
-                const list = response.data || [];
-                list.forEach(item => {
-                    holidaysData[year][item.date] = item;
+                (Array.isArray(list) ? list : []).forEach(item => {
+                    holidaysData[year][item.date] = {
+                        date: item.date,
+                        name: item.localName || item.name,
+                        is_cuti_bersama: false
+                    };
                 });
                 if (callback) callback();
             })
-            .catch(err => {
-                // Fallback jika fetch per-tahun offline, gunakan endpoint latest
-                fetch('https://api.kemendesa.link/libur-nasional/api/holidays/latest')
-                    .then(r => r.json())
-                    .then(resp => {
-                        holidaysData[year] = {};
-                        (resp.data || []).forEach(item => {
-                            holidaysData[year][item.date] = item;
-                        });
-                        if (callback) callback();
-                    })
-                    .catch(() => {
-                        holidaysData[year] = {};
-                        if (callback) callback();
-                    });
+            .catch(() => {
+                holidaysData[year] = {};
+                if (callback) callback();
             });
     }
 

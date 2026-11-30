@@ -23,3 +23,5 @@ yarn-error.log
 .dockerignore
 docker-compose.yml
 Dockerfile
+
+Dockerfile.dev
