@@ -44,6 +44,12 @@
                 </div>
             </div>
 
+            <!-- Info Notice -->
+            <div class="px-6 py-2 bg-blue-50/70 border-b border-blue-100 text-[11px] text-slate-600 flex items-center justify-center gap-2 flex-shrink-0 text-center">
+                <i class="fa-solid fa-circle-info text-blue-500"></i>
+                <span>Asisten ini hanya menjawab pertanyaan yang berkaitan dengan aplikasi <strong>GRACE</strong>. Pertanyaan di luar lingkup GRACE tidak akan dijawab dengan akurat oleh sistem kecerdasan buatan ini.</span>
+            </div>
+
             <!-- Messages Stream -->
             <div class="flex-1 overflow-y-auto p-6 space-y-4 flex flex-col" id="messagesContainer">
                 <!-- Chat history will be loaded dynamically here -->
@@ -218,43 +224,32 @@
     // Load and render history from localStorage
     function loadChatHistory() {
         const container = document.getElementById('messagesContainer');
-        
-        // Define welcome banner HTML template
-        const welcomeBannerHtml = `
-            <div class="bg-blue-50/50 border border-blue-100 rounded-2xl p-5 text-center max-w-xl mx-auto my-4">
-                <div class="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mx-auto mb-3">
-                    <i class="fa-solid fa-robot text-lg"></i>
-                </div>
-                <h3 class="text-sm font-bold text-slate-800 mb-1">Welcome to Asisten GRACE</h3>
-                <p class="text-xs text-slate-600 leading-relaxed">
-                    Saya dapat membantu menyajikan data temuan audit, status persetujuan, dan statistik audit internal secara langsung dari database sistem secara real-time.
-                </p>
-            </div>
-        `;
+
+        const loggedInUserName = @json(Auth::user()?->full_name ?? Auth::user()?->username ?? 'User');
+        const defaultGreeting = `Halo ${loggedInUserName}! Ada yang bisa saya bantu terkait pencarian data di GRACE hari ini? Coba tanyakan hal-hal seperti data temuan Genba, temuan overdue, atau persetujuan dokumen CAR.`;
 
         // Fetch stored messages or initialize with default message
         const stored = localStorage.getItem('grace_chat_messages');
         if (stored) {
             chatMessages = JSON.parse(stored);
+            if (chatMessages.length === 1 && chatMessages[0].sender === 'left' && !chatMessages[0].model) {
+                chatMessages[0].text = defaultGreeting;
+                saveToLocalStorage();
+            }
         } else {
             // Setup default starting greeting message
             chatMessages = [{
                 sender: 'left',
-                text: 'Halo! Ada yang bisa saya bantu terkait pencarian data audit internal hari ini? Coba tanyakan hal-hal seperti jumlah temuan overdue atau persetujuan dokumen CAR.'
+                text: defaultGreeting
             }];
             saveToLocalStorage();
         }
 
-        // Only show welcome banner if there are no real user conversations yet (only default welcome greeting exists)
-        if (chatMessages.length <= 1) {
-            container.innerHTML = welcomeBannerHtml;
-        } else {
-            container.innerHTML = '';
-        }
+        container.innerHTML = '';
 
         // Render each message
         chatMessages.forEach(msg => {
-            appendMessageToContainer(msg.sender, msg.text, false);
+            appendMessageToContainer(msg.sender, msg.text, false, msg.model || null);
         });
 
         // Auto Scroll to bottom
@@ -262,32 +257,36 @@
     }
 
     // Helper function to append message html to container
-    function appendMessageToContainer(sender, text, animate = true) {
+    function appendMessageToContainer(sender, text, animate = true, model = null) {
         const container = document.getElementById('messagesContainer');
         const animationClass = animate ? 'animate-fade-in' : '';
         let msgHtml = '';
 
         if (sender === 'left') {
+            const modelBadge = model
+                ? `<span class="text-[10px] text-slate-400 px-1">${model}</span>`
+                : '';
             msgHtml = `
-                <div class="flex items-start gap-3 max-w-[85%] self-start ${animationClass}">
-                    <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white text-xs flex-shrink-0">
+                <div class="flex items-start gap-2.5 max-w-[75%] self-start ${animationClass}">
+                    <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white text-xs flex-shrink-0 shadow-sm mt-0.5">
                         <i class="fa-solid fa-robot"></i>
                     </div>
-                    <div class="flex flex-col gap-1">
-                        <div class="bg-white px-4 py-3 rounded-[20px] rounded-bl-none border border-slate-200 shadow-sm text-sm text-slate-800 leading-relaxed space-y-2">
+                    <div class="flex flex-col gap-1 min-w-0">
+                        <div class="w-fit bg-white px-4 py-2.5 rounded-2xl rounded-tl-[4px] border border-slate-200/80 shadow-sm text-sm text-slate-700 leading-relaxed">
                             ${text}
                         </div>
+                        ${modelBadge}
                     </div>
                 </div>
             `;
         } else {
             msgHtml = `
-                <div class="flex items-start gap-3 max-w-[85%] self-end flex-row-reverse ${animationClass}">
-                    <div class="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-700 text-xs flex-shrink-0 border border-slate-300">
+                <div class="flex items-start gap-2.5 max-w-[75%] self-end flex-row-reverse ${animationClass}">
+                    <div class="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-600 text-xs flex-shrink-0 border border-slate-300/80 shadow-sm mt-0.5">
                         <i class="fa-solid fa-user"></i>
                     </div>
-                    <div class="flex flex-col gap-1 items-end">
-                        <div class="bg-blue-600 px-4 py-3 rounded-[20px] rounded-br-none shadow-md text-sm text-white leading-relaxed">
+                    <div class="flex flex-col gap-1 items-end min-w-0">
+                        <div class="w-fit bg-blue-600 px-4 py-2.5 rounded-2xl rounded-tr-[4px] shadow-sm text-sm text-white leading-relaxed">
                             ${text}
                         </div>
                     </div>
@@ -344,7 +343,7 @@
                 </div>
                 <div class="flex flex-col gap-1">
                     <div class="bg-white px-4 py-2.5 rounded-[20px] rounded-bl-none border border-slate-200 shadow-sm text-xs font-semibold text-slate-400">
-                        Checking database...
+                        Sedang berpikir...
                     </div>
                 </div>
             </div>
@@ -357,10 +356,12 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
+                "Accept": "application/json",
                 "X-CSRF-TOKEN": document.querySelector('meta[name="csrf-token"]').getAttribute("content")
             },
             body: JSON.stringify({
-                message: userText
+                message: userText,
+                history: chatMessages.slice(0, -1)
             })
         })
         .then(res => res.json())
@@ -370,16 +371,18 @@
             if (indicator) indicator.remove();
 
             const responseText = data.response;
+            const responseModel = data.model || null;
 
             // Push to local state and save
             chatMessages.push({
                 sender: 'left',
-                text: responseText
+                text: responseText,
+                model: responseModel
             });
             saveToLocalStorage();
 
             // Render to container
-            appendMessageToContainer('left', responseText, true);
+            appendMessageToContainer('left', responseText, true, responseModel);
             container.scrollTop = container.scrollHeight;
         })
         .catch(err => {

@@ -260,6 +260,11 @@
 @push('scripts')
 <script>
     $(document).ready(function() {
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('search')) {
+            $('#searchInput').val(urlParams.get('search'));
+        }
+
         var table = $('#findingsTable').DataTable({
             dom: '<"overflow-x-auto"t>ip',
             processing: true,

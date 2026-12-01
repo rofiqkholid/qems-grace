@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\GenbaManagement;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class AgentChatController extends Controller
 {
@@ -13,456 +16,363 @@ class AgentChatController extends Controller
     {
         $request->validate([
             'message' => 'required|string',
+            'history' => 'nullable|array',
         ]);
 
-        $message = strtolower($request->input('message'));
-        $today = Carbon::now()->toDateString();
+        $apiKey = config('services.gemini.api_key');
+        $models = config('services.gemini.models', [
+            config('services.gemini.model', 'gemini-3-flash-preview'),
+        ]);
 
-        // 1. Dynamically retrieve unique department codes and detect all mentioned departments
-        $detectedDepts = [];
-        try {
-            // Collect departments from both Internal Audit and Genba tables to be comprehensive
-            $auditDepts = DB::table('CsAuditCar')
-                ->whereNotNull('department')
-                ->where('department', '<>', '')
-                ->distinct()
-                ->pluck('department')
-                ->toArray();
-
-            $genbaDepts = DB::table('GenbaDept')
-                ->whereNotNull('DepartmentName')
-                ->where('DepartmentName', '<>', '')
-                ->distinct()
-                ->pluck('DepartmentName')
-                ->toArray();
-
-            $dbDepts = array_unique(array_merge($auditDepts, $genbaDepts));
-                
-            foreach ($dbDepts as $dept) {
-                $lowerDept = strtolower($dept);
-                // Match word boundary
-                if (preg_match('/\b' . preg_quote($lowerDept, '/') . '\b/i', $message)) {
-                    $detectedDepts[] = $dept;
-                }
-            }
-            
-            // Fallback alias checking for HR
-            if (empty($detectedDepts) && (str_contains($message, 'hr') || str_contains($message, 'human resource'))) {
-                foreach ($dbDepts as $dept) {
-                    if (str_starts_with(strtolower($dept), 'hr')) {
-                        $detectedDepts[] = $dept;
-                    }
-                }
-            }
-        } catch (\Exception $e) {
-            // Fallback to hardcoded check if queries fail
-            $departments = ['qc', 'hrga', 'hr', 'mtc', 'sls', 'tmc', 'pe', 'pur', 'qms', 'stp', 'tmf', 'ppic', 'lh', 'fa', 'ict'];
-            foreach ($departments as $dept) {
-                if (preg_match('/\b' . preg_quote($dept, '/') . '\b/i', $message)) {
-                    $actualDept = ($dept === 'hr') ? 'HRGA' : strtoupper($dept);
-                    if (!in_array($actualDept, $detectedDepts)) {
-                        $detectedDepts[] = $actualDept;
-                    }
-                }
-            }
-        }
-
-        // 2. Check for OVERDUE query (supports common typos like "overude")
-        if (str_contains($message, 'overdue') || str_contains($message, 'overude') || str_contains($message, 'lewat batas') || str_contains($message, 'terlambat')) {
-            // --- Query Internal Audit (CAR) ---
-            $auditQuery = DB::table('CsAuditCar as a')
-                ->leftJoin('CsAuditDetail as b', 'b.id', '=', 'a.audit_detail_id')
-                ->leftJoin('CsAuditHeader as c', 'c.id', '=', 'b.audit_header_id')
-                ->where('a.status', '<>', 'Closed')
-                ->whereDate('a.due_date', '<', $today)
-                ->whereNotNull('a.clause_title')
-                ->where('a.clause_title', '<>', '')
-                ->whereNotExists(function($sub) {
-                    $sub->select(DB::raw(1))
-                        ->from('CsAuditAction as act')
-                        ->whereColumn('act.audit_car_id', 'a.id')
-                        ->whereIn('act.action_status', ['open_verif', 'approve_superior', 'verified']);
-                });
-
-            if (!empty($detectedDepts)) {
-                $auditQuery->whereIn('a.department', $detectedDepts);
-            }
-
-            $overdueList = $auditQuery->select('a.id', 'a.req_number', 'a.finding_category', 'a.due_date', 'a.department', 'a.finding')
-                ->get();
-
-            // --- Query Genba Management ---
-            $genbaQuery = DB::table('GenbaProcAuditDtl as a')
-                ->join('GenbaProcAudit as b', 'b.SysID', '=', 'a.genba_id')
-                ->leftJoin('GenbaCategory as c', 'c.SysID', '=', 'b.Category_id')
-                ->whereNotNull('b.Auditor')
-                ->where('b.Auditor', '!=', '')
-                ->where(function ($q) {
-                    $q->where('b.IsDelete', '!=', 1)
-                        ->orWhereNull('b.IsDelete');
-                })
-                ->whereNotNull('a.findings')
-                ->whereDate('a.due_date', '<', $today)
-                ->where(function ($q) {
-                    $q->whereNull('a.evidence')
-                        ->orWhere('a.evidence', 0)
-                        ->orWhereNull('a.corrective_action')
-                        ->orWhere('a.corrective_action', 0);
-                })
-                ->where(function ($q) {
-                    $q->where('a.result', '!=', 1)
-                        ->orWhereNull('a.result');
-                });
-
-            if (!empty($detectedDepts)) {
-                $genbaQuery->whereIn('a.asign_to_dept', $detectedDepts);
-            }
-
-            $genbaOverdueList = $genbaQuery->select(
-                'a.SysID',
-                'a.asign_to_dept',
-                'a.findings',
-                'a.due_date',
-                'c.Category',
-                DB::raw("FORMAT(b.Date, 'ddMMyy') + '-' + CAST(a.SysID AS VARCHAR(20)) as req_number")
-            )->get();
-
-            $totalCount = $overdueList->count() + $genbaOverdueList->count();
-            $deptSuffix = !empty($detectedDepts) ? " untuk departemen <strong>" . implode(', ', $detectedDepts) . "</strong>" : "";
-
-            if ($totalCount === 0) {
-                return response()->json([
-                    'status' => 'success',
-                    'response' => "Tidak ada temuan (Audit maupun Genba) yang berstatus <strong>Overdue</strong> saat ini{$deptSuffix}."
-                ]);
-            }
-
-            $response = "<p class='mb-2'>Terdapat total <strong>{$totalCount} temuan Overdue</strong>{$deptSuffix}:</p>";
-
-            // Render Internal Audit Table
-            if ($overdueList->count() > 0) {
-                $response .= "<p class='text-xs font-bold text-slate-700 mt-3 mb-1.5'>Audit Internal ({$overdueList->count()})</p>";
-                $response .= '<div class="overflow-x-auto border border-slate-200 rounded-xl mb-4">';
-                $response .= '<table class="min-w-full divide-y divide-slate-200 text-[11px] text-left">';
-                $response .= '  <thead class="bg-slate-50 sticky top-0">';
-                $response .= '    <tr>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Doc No</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Dept</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Cat</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Finding</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Due Date</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Status</th>';
-                $response .= '    </tr>';
-                $response .= '  </thead>';
-                $response .= '  <tbody class="divide-y divide-slate-100 bg-white">';
-                foreach ($overdueList as $item) {
-                    $formattedDate = $item->due_date ? Carbon::parse($item->due_date)->format('d/m/Y') : '-';
-                    $encryptedId = $this->encryptCarId($item->id);
-                    $link = route('internal_audit.action_report.preview', $encryptedId);
-                    
-                    $response .= "    <tr class='hover:bg-slate-50/50'>";
-                    $response .= "      <td class='px-3 py-2 font-medium whitespace-nowrap'><a href='{$link}' target='_blank' class='text-blue-600 hover:underline'>{$item->req_number}</a></td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 font-medium'>{$item->department}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600'>{$item->finding_category}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 min-w-[150px]'>{$item->finding}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 whitespace-nowrap'>{$formattedDate}</td>";
-                    $response .= "      <td class='px-3 py-2 whitespace-nowrap'><span class='px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-100 text-red-800'>Overdue</span></td>";
-                    $response .= "    </tr>";
-                }
-                $response .= '  </tbody>';
-                $response .= '</table>';
-                $response .= '</div>';
-            }
-
-            // Render Genba Table
-            if ($genbaOverdueList->count() > 0) {
-                $response .= "<p class='text-xs font-bold text-slate-700 mt-6 mb-1.5'>Genba Management ({$genbaOverdueList->count()})</p>";
-                $response .= '<div class="overflow-x-auto border border-slate-200 rounded-xl">';
-                $response .= '<table class="min-w-full divide-y divide-slate-200 text-[11px] text-left">';
-                $response .= '  <thead class="bg-slate-50 sticky top-0">';
-                $response .= '    <tr>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Doc No</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Dept</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Cat</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Finding</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Due Date</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Status</th>';
-                $response .= '    </tr>';
-                $response .= '  </thead>';
-                $response .= '  <tbody class="divide-y divide-slate-100 bg-white">';
-                foreach ($genbaOverdueList as $item) {
-                    $formattedDate = $item->due_date ? Carbon::parse($item->due_date)->format('d/m/Y') : '-';
-                    $trc_id = Crypt::encryptString($item->SysID);
-                    $encryptedId = str_replace("=", "-", $trc_id);
-                    $link = route('genba.preview', $encryptedId);
-                    
-                    $response .= "    <tr class='hover:bg-slate-50/50'>";
-                    $response .= "      <td class='px-3 py-2 font-medium whitespace-nowrap'><a href='{$link}' target='_blank' class='text-blue-600 hover:underline'>{$item->req_number}</a></td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 font-medium'>{$item->asign_to_dept}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600'>{$item->Category}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 min-w-[150px]'>{$item->findings}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 whitespace-nowrap'>{$formattedDate}</td>";
-                    $response .= "      <td class='px-3 py-2 whitespace-nowrap'><span class='px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-100 text-red-800'>Overdue</span></td>";
-                    $response .= "    </tr>";
-                }
-                $response .= '  </tbody>';
-                $response .= '</table>';
-                $response .= '</div>';
-            }
-
+        if (empty($apiKey)) {
             return response()->json([
-                'status' => 'success',
-                'response' => $response
-            ]);
+                'response' => 'Konfigurasi API Key Google AI Studio belum diatur.',
+            ], 500);
         }
 
-        // 3. Check for NEED VERIFICATION / BELUM APPROVE query
-        if (str_contains($message, 'belum di approve') || str_contains($message, 'belum diapprove') || str_contains($message, 'belum di-approve') || str_contains($message, 'need verif') || str_contains($message, 'perlu verifikasi') || str_contains($message, 'verif')) {
-            // --- Query Internal Audit (CAR) ---
-            $auditQuery = DB::table('CsAuditCar as a')
-                ->leftJoin('CsAuditDetail as b', 'b.id', '=', 'a.audit_detail_id')
-                ->leftJoin('CsAuditHeader as c', 'c.id', '=', 'b.audit_header_id')
-                ->whereNotNull('a.clause_title')
-                ->where('a.clause_title', '<>', '')
-                ->where(function($q) {
-                    $q->where(function($q2) {
-                        $q2->where('a.status', 'Closed')
-                           ->whereNull('a.qmr_approved_at');
-                    })->orWhere(function($q2) {
-                        $q2->where('a.status', '<>', 'Closed')
-                           ->whereExists(function($sub) {
-                               $sub->select(DB::raw(1))
-                                   ->from('CsAuditAction as act')
-                                   ->whereColumn('act.audit_car_id', 'a.id')
-                                   ->whereIn('act.action_status', ['open_verif', 'approve_superior']);
-                           });
-                    });
-                });
+        $userMessage = $request->input('message');
+        $history = $request->input('history', []);
 
-            if (!empty($detectedDepts)) {
-                $auditQuery->whereIn('a.department', $detectedDepts);
+        $contents = [];
+        foreach (array_slice($history, -20) as $item) {
+            if (empty($item['text']) || empty($item['sender'])) {
+                continue;
             }
+            $role = $item['sender'] === 'right' ? 'user' : 'model';
+            $contents[] = [
+                'role' => $role,
+                'parts' => [['text' => strip_tags($item['text'])]],
+            ];
+        }
 
-            $needVerifList = $auditQuery->select('a.id', 'a.req_number', 'a.finding_category', 'a.department', 'a.finding')
-                ->get();
+        $systemPrompt = $this->loadSkillsPrompt();
+        $recentText = $userMessage;
+        foreach (array_slice($history, -4) as $item) {
+            $recentText .= ' ' . ($item['text'] ?? '');
+        }
+        $hasPeriodOrAll = preg_match('/\b(semua|keseluruhan|all|januari|january|februari|february|maret|march|april|mei|may|juni|june|juli|july|agustus|august|september|oktober|october|november|desember|december|jan|feb|mar|apr|jun|jul|agu|agt|aug|sep|okt|oct|nov|des|dec|bulan ini|minggu ini|hari ini|tahun ini|kemarin|\d{4}|\d{1,2}[\/\-]\d{1,2})\b/i', $recentText);
 
-            // --- Query Genba Management ---
-            $genbaQuery = DB::table('GenbaProcAuditDtl as a')
-                ->join('GenbaProcAudit as b', 'b.SysID', '=', 'a.genba_id')
-                ->leftJoin('GenbaCategory as c', 'c.SysID', '=', 'b.Category_id')
-                ->whereNotNull('b.Auditor')
-                ->where('b.Auditor', '!=', '')
-                ->where(function ($q) {
-                    $q->where('b.IsDelete', '!=', 1)
-                        ->orWhereNull('b.IsDelete');
-                })
-                ->whereNotNull('a.findings')
-                ->where(function ($q) {
-                    $q->where('a.corrective_action', '1')
-                        ->orWhere('a.corrective_action', 1);
-                })
-                ->where(function ($q) {
-                    $q->where('a.evidence', '1')
-                        ->orWhere('a.evidence', 1);
-                })
-                ->where(function ($q) {
-                    $q->whereNull('a.verification_result')
-                        ->orWhere('a.verification_result', '0')
-                        ->orWhere('a.verification_result', 0);
-                })
-                ->where(function ($q) {
-                    $q->where('a.result', '!=', 1)
-                        ->orWhereNull('a.result');
-                });
+        $promptText = $userMessage;
+        if ($hasPeriodOrAll) {
+            $dbContext = $this->getLiveDatabaseContext($userMessage, $history);
+            $promptText = "Berikut adalah data real-time dari database sistem saat ini (hanya baca/read-only). DILARANG mengarang ID/nomor dokumen di luar data ini:\n{$dbContext}\n\nPertanyaan pengguna: {$userMessage}";
+        }
 
-            if (!empty($detectedDepts)) {
-                $genbaQuery->whereIn('a.asign_to_dept', $detectedDepts);
-            }
+        $contents[] = [
+            'role' => 'user',
+            'parts' => [['text' => $promptText]],
+        ];
 
-            $genbaNeedVerifList = $genbaQuery->select(
-                'a.SysID',
-                'a.asign_to_dept',
-                'a.findings',
-                'c.Category',
-                DB::raw("FORMAT(b.Date, 'ddMMyy') + '-' + CAST(a.SysID AS VARCHAR(20)) as req_number")
-            )->get();
+        $payload = [
+            'systemInstruction' => [
+                'parts' => [[
+                    'text' => $systemPrompt
+                ]]
+            ],
+            'contents' => $contents,
+        ];
 
-            $totalCount = $needVerifList->count() + $genbaNeedVerifList->count();
-            $deptSuffix = !empty($detectedDepts) ? " untuk departemen <strong>" . implode(', ', $detectedDepts) . "</strong>" : "";
+        $lastStatus = null;
 
-            if ($totalCount === 0) {
-                return response()->json([
-                    'status' => 'success',
-                    'response' => "Tidak ada temuan (Audit maupun Genba) yang menunggu persetujuan saat ini{$deptSuffix}."
-                ]);
-            }
+        foreach ($models as $model) {
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/{$model}:generateContent?key={$apiKey}";
 
-            $response = "<p class='mb-2'>Terdapat total <strong>{$totalCount} temuan</strong> menunggu persetujuan{$deptSuffix}:</p>";
+            try {
+                $response = Http::timeout(30)->post($url, $payload);
 
-            // Render Audit Table
-            if ($needVerifList->count() > 0) {
-                $response .= "<p class='text-xs font-bold text-slate-700 mt-3 mb-1.5'>Audit Internal ({$needVerifList->count()})</p>";
-                $response .= '<div class="overflow-x-auto border border-slate-200 rounded-xl mb-4">';
-                $response .= '<table class="min-w-full divide-y divide-slate-200 text-[11px] text-left">';
-                $response .= '  <thead class="bg-slate-50 sticky top-0">';
-                $response .= '    <tr>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Doc No</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Dept</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Cat</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Finding</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Status</th>';
-                $response .= '    </tr>';
-                $response .= '  </thead>';
-                $response .= '  <tbody class="divide-y divide-slate-100 bg-white">';
-                foreach ($needVerifList as $item) {
-                    $encryptedId = $this->encryptCarId($item->id);
-                    $link = route('internal_audit.action_report.preview', $encryptedId);
-
-                    $response .= "    <tr class='hover:bg-slate-50/50'>";
-                    $response .= "      <td class='px-3 py-2 font-medium whitespace-nowrap'><a href='{$link}' target='_blank' class='text-blue-600 hover:underline'>{$item->req_number}</a></td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 font-medium'>{$item->department}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600'>{$item->finding_category}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 min-w-[180px]'>{$item->finding}</td>";
-                    $response .= "      <td class='px-3 py-2 whitespace-nowrap'><span class='px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-800'>Need Verif</span></td>";
-                    $response .= "    </tr>";
+                if ($response->failed()) {
+                    $lastStatus = $response->status();
+                    Log::warning("Gemini API fallback from {$model}", [
+                        'status' => $lastStatus,
+                        'body' => $response->body(),
+                    ]);
+                    continue;
                 }
-                $response .= '  </tbody>';
-                $response .= '</table>';
-                $response .= '</div>';
-            }
 
-            // Render Genba Table
-            if ($genbaNeedVerifList->count() > 0) {
-                $response .= "<p class='text-xs font-bold text-slate-700 mt-6 mb-1.5'>Genba Management ({$genbaNeedVerifList->count()})</p>";
-                $response .= '<div class="overflow-x-auto border border-slate-200 rounded-xl">';
-                $response .= '<table class="min-w-full divide-y divide-slate-200 text-[11px] text-left">';
-                $response .= '  <thead class="bg-slate-50 sticky top-0">';
-                $response .= '    <tr>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Doc No</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Dept</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Cat</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Finding</th>';
-                $response .= '      <th class="px-3 py-2 font-semibold text-slate-500">Status</th>';
-                $response .= '    </tr>';
-                $response .= '  </thead>';
-                $response .= '  <tbody class="divide-y divide-slate-100 bg-white">';
-                foreach ($genbaNeedVerifList as $item) {
-                    $trc_id = Crypt::encryptString($item->SysID);
-                    $encryptedId = str_replace("=", "-", $trc_id);
-                    $link = route('genba.preview', $encryptedId);
+                $data = $response->json();
+                $reply = $data['candidates'][0]['content']['parts'][0]['text'] ?? null;
 
-                    $response .= "    <tr class='hover:bg-slate-50/50'>";
-                    $response .= "      <td class='px-3 py-2 font-medium whitespace-nowrap'><a href='{$link}' target='_blank' class='text-blue-600 hover:underline'>{$item->req_number}</a></td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 font-medium'>{$item->asign_to_dept}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600'>{$item->Category}</td>";
-                    $response .= "      <td class='px-3 py-2 text-slate-600 min-w-[180px]'>{$item->findings}</td>";
-                    $response .= "      <td class='px-3 py-2 whitespace-nowrap'><span class='px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100 text-amber-800'>Need Verif</span></td>";
-                    $response .= "    </tr>";
+                if ($reply) {
+                    return response()->json([
+                        'response' => $this->formatMarkdownToHtml($reply),
+                        'model' => $model,
+                    ]);
                 }
-                $response .= '  </tbody>';
-                $response .= '</table>';
-                $response .= '</div>';
-            }
 
-            return response()->json([
-                'status' => 'success',
-                'response' => $response
-            ]);
+                Log::warning("Gemini API empty response from {$model}");
+            } catch (\Exception $e) {
+                Log::warning("Gemini API exception on {$model}: " . $e->getMessage());
+                continue;
+            }
         }
-
-        // 4. Check for total / count findings query
-        if (str_contains($message, 'jumlah temuan') || str_contains($message, 'total temuan') || str_contains($message, 'berapa temuan')) {
-            // Count active CARs
-            $queryTotal = DB::table('CsAuditCar')
-                ->where('status', '<>', 'Closed')
-                ->whereNotNull('clause_title')
-                ->where('clause_title', '<>', '');
-
-            if (!empty($detectedDepts)) {
-                $queryTotal->whereIn('department', $detectedDepts);
-            }
-            $totalAudit = $queryTotal->count();
-
-            // Count active Genba
-            $queryGenbaTotal = DB::table('GenbaProcAuditDtl as a')
-                ->join('GenbaProcAudit as b', 'b.SysID', '=', 'a.genba_id')
-                ->whereNotNull('b.Auditor')
-                ->where('b.Auditor', '!=', '')
-                ->where(function ($q) {
-                    $q->where('b.IsDelete', '!=', 1)
-                        ->orWhereNull('b.IsDelete');
-                })
-                ->whereNotNull('a.findings')
-                ->where(function ($q) {
-                    $q->whereNull('a.verification_result')
-                        ->orWhere('a.verification_result', '0')
-                        ->orWhere('a.verification_result', 0);
-                })
-                ->where(function ($q) {
-                    $q->where('a.result', '!=', 1)
-                        ->orWhereNull('a.result');
-                });
-
-            if (!empty($detectedDepts)) {
-                $queryGenbaTotal->whereIn('a.asign_to_dept', $detectedDepts);
-            }
-            $totalGenba = $queryGenbaTotal->count();
-
-            $totalActive = $totalAudit + $totalGenba;
-            $deptSuffix = !empty($detectedDepts) ? " untuk departemen <strong>" . implode(', ', $detectedDepts) . "</strong>" : "";
-
-            $response = "<p>Jumlah temuan aktif (Open/Belum Selesai) saat ini{$deptSuffix} adalah <strong>{$totalActive} temuan</strong>:</p>";
-            $response .= "<ul class='list-disc list-inside text-xs mt-1.5 space-y-1 text-slate-600'>";
-            $response .= "  <li><strong>Audit Internal (CAR):</strong> {$totalAudit} temuan</li>";
-            $response .= "  <li><strong>Genba Management:</strong> {$totalGenba} temuan</li>";
-            $response .= "</ul>";
-
-            return response()->json([
-                'status' => 'success',
-                'response' => $response
-            ]);
-        }
-
-        // 5. Default helpful guide
-        $response = "
-            <p>Halo! Saya adalah <strong>Asisten GRACE</strong>. Saya dapat membantu mencari informasi temuan audit langsung dari database sistem secara real-time.</p>
-            <p class='mt-2'>Silakan coba tanyakan hal-hari seperti:</p>
-            <ul class='list-disc list-inside text-xs mt-1.5 space-y-1 text-slate-600'>
-                <li><button onclick=\"usePrompt('Ada berapa temuan yang overdue di departemen QC?')\" class='text-blue-600 hover:underline text-left font-semibold'>\"Ada berapa temuan yang overdue di departemen QC?\"</button></li>
-                <li><button onclick=\"usePrompt('Temuan yang belum di-approve untuk HR?')\" class='text-blue-600 hover:underline text-left font-semibold'>\"Temuan yang belum di-approve untuk HR?\"</button></li>
-                <li><button onclick=\"usePrompt('Berapa total temuan saat ini?')\" class='text-blue-600 hover:underline text-left font-semibold'>\"Berapa total temuan saat ini?\"</button></li>
-            </ul>
-        ";
 
         return response()->json([
-            'status' => 'success',
-            'response' => $response
-        ]);
+            'response' => 'Maaf, semua model AI sedang mengalami gangguan atau kuota habis' . ($lastStatus ? " (HTTP {$lastStatus})." : '.'),
+        ], 502);
     }
 
-    private function encryptCarId($id)
+    private function loadSkillsPrompt(): string
     {
-        $s1 = str_pad(rand(0, 99999), 5, '0', STR_PAD_LEFT);
-        $s2 = str_pad(rand(0, 99999), 5, '0', STR_PAD_LEFT);
-        $mid = str_pad($id, 6, '0', STR_PAD_LEFT);
-        $plain = $s1 . $mid . $s2;
-        
-        $appKey = config('app.key', 'qms_secret_fallback_key_123');
-        $key = substr(md5($appKey), 0, 16);
-        
-        $encrypted = '';
-        for ($i = 0; $i < 16; $i++) {
-            $encrypted .= chr(ord($plain[$i]) ^ ord($key[$i]));
+        $basePrompt = "Kamu adalah Asisten GRACE, asisten AI di dalam aplikasi QEMS-GRACE. Jawab dengan jelas, ringkas, dan akurat menggunakan Bahasa Indonesia.\n";
+        $skillFiles = glob(base_path('.agent/skills/gemini/*.md')) ?: [];
+        sort($skillFiles);
+
+        foreach ($skillFiles as $file) {
+            $content = @file_get_contents($file);
+            if ($content) {
+                $basePrompt .= "\n---\n" . $content . "\n";
+            }
         }
-        
-        $hex = bin2hex($encrypted);
-        
-        return sprintf('%s-%s-%s-%s-%s',
-            substr($hex, 0, 8),
-            substr($hex, 8, 4),
-            substr($hex, 12, 4),
-            substr($hex, 16, 4),
-            substr($hex, 20, 12)
+
+        return $basePrompt;
+    }
+
+    private function parseDateRange(string $message): array
+    {
+        $lower = strtolower($message);
+        if (preg_match('/\b(semua|keseluruhan|all)\b/i', $lower)) {
+            return [null, null, 'Semua Periode'];
+        }
+
+        // Check explicit YYYY-MM-DD or DD/MM/YYYY date ranges
+        if (preg_match_all('/\b(\d{4}-\d{2}-\d{2}|\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4})\b/', $lower, $dateMatches) && count($dateMatches[1]) >= 2) {
+            try {
+                $d1 = Carbon::parse(str_replace('/', '-', $dateMatches[1][0]));
+                $d2 = Carbon::parse(str_replace('/', '-', $dateMatches[1][1]));
+                if ($d1->gt($d2)) {
+                    [$d1, $d2] = [$d2, $d1];
+                }
+                return [$d1->toDateString(), $d2->toDateString(), $d1->format('d M Y') . ' - ' . $d2->format('d M Y')];
+            } catch (\Exception $e) {
+                // fallback to month parsing
+            }
+        }
+
+        $months = [
+            'januari' => 1, 'january' => 1, 'jan' => 1,
+            'februari' => 2, 'february' => 2, 'feb' => 2,
+            'maret' => 3, 'march' => 3, 'mar' => 3,
+            'april' => 4, 'apr' => 4,
+            'mei' => 5, 'may' => 5,
+            'juni' => 6, 'june' => 6, 'jun' => 6,
+            'juli' => 7, 'july' => 7, 'jul' => 7,
+            'agustus' => 8, 'august' => 8, 'agu' => 8, 'agt' => 8, 'aug' => 8,
+            'september' => 9, 'sep' => 9,
+            'oktober' => 10, 'october' => 10, 'okt' => 10, 'oct' => 10,
+            'november' => 11, 'nov' => 11,
+            'desember' => 12, 'december' => 12, 'des' => 12, 'dec' => 12,
+        ];
+
+        $year = Carbon::now()->year;
+        if (preg_match('/\b(20\d{2})\b/', $lower, $ym)) {
+            $year = (int) $ym[1];
+        }
+
+        if (str_contains($lower, 'bulan ini')) {
+            $start = Carbon::now()->startOfMonth();
+            return [$start->toDateString(), $start->copy()->endOfMonth()->toDateString(), $start->translatedFormat('F Y')];
+        }
+
+        // Find all month mentions in order of appearance
+        $monthPattern = '/\b(' . implode('|', array_keys($months)) . ')\b/i';
+        if (preg_match_all($monthPattern, $lower, $matches)) {
+            $foundMonths = array_map(fn ($m) => $months[strtolower($m)], $matches[1]);
+            $firstMonth = $foundMonths[0];
+            $lastMonth = end($foundMonths);
+
+            $start = Carbon::createFromDate($year, $firstMonth, 1)->startOfMonth();
+            $endYear = ($lastMonth < $firstMonth) ? $year + 1 : $year;
+            $end = Carbon::createFromDate($endYear, $lastMonth, 1)->endOfMonth();
+
+            $label = count($foundMonths) > 1
+                ? $start->translatedFormat('F Y') . ' - ' . $end->translatedFormat('F Y')
+                : $start->translatedFormat('F Y');
+
+            return [$start->toDateString(), $end->toDateString(), $label];
+        }
+
+        return [null, null, 'Semua Periode'];
+    }
+
+    private function getLiveDatabaseContext(string $userMessage = '', array $history = []): string
+    {
+        $today = Carbon::now()->toDateString();
+        $recentText = $userMessage;
+        foreach (array_slice($history, -4) as $item) {
+            $recentText .= ' ' . ($item['text'] ?? '');
+        }
+        $periodSource = $this->parseDateRange($userMessage)[2] !== 'Semua Periode' ? $userMessage : $recentText;
+        [$dateFrom, $dateTo, $periodLabel] = $this->parseDateRange($periodSource);
+        $lines = [];
+
+        $user = auth()->user();
+        if ($user) {
+            $userName = $user->full_name ?? $user->name ?? $user->username ?? 'User';
+            $lines[] = "User Login: {$userName} (Email: {$user->email})";
+        }
+
+        $lowerMsg = strtolower($recentText);
+        $askGenba = str_contains($lowerMsg, 'genba');
+        $askCar = str_contains($lowerMsg, 'car') || str_contains($lowerMsg, 'audit');
+
+        if ($askGenba || !$askCar) {
+            try {
+                $baseSummary = function () use ($dateFrom, $dateTo) {
+                    return GenbaManagement::get_genba_approval_list(null, $dateFrom, $dateTo, null, null, null)
+                        ->whereNotNull('a.findings')
+                        ->where('a.findings', '!=', '');
+                };
+
+                $baseGenba = function () use ($baseSummary) {
+                    return $baseSummary()
+                        ->where('a.corrective_action', 1)
+                        ->where('a.evidence', 1);
+                };
+
+                $summaryTotal = $baseSummary()->count();
+                $genbaApproved = $baseGenba()->where('a.verification_result', 1)->count();
+                $genbaRejected = $baseGenba()->where('a.verification_result', 2)->count();
+                $genbaPending = $baseGenba()->where(function ($q) {
+                    $q->whereNull('a.verification_result')
+                      ->orWhere('a.verification_result', '');
+                })->count();
+                $openCount = max(0, $summaryTotal - ($genbaApproved + $genbaRejected + $genbaPending));
+
+                $lines[] = "DATA AKURAT DATABASE TERBARU (abaikan angka lama di riwayat chat jika berbeda):";
+                $lines[] = "Periode: {$periodLabel}";
+                $lines[] = "- Total Seluruh Temuan Genba: {$summaryTotal}";
+                $lines[] = "- Open (Auditee belum isi corrective_action / evidence): {$openCount}";
+                $lines[] = "- Belum Approve (Pending/Process Verification): {$genbaPending}";
+                $lines[] = "- Sudah Approve (Close): {$genbaApproved}";
+                $lines[] = "- Rejected: {$genbaRejected}";
+
+                $wantsList = str_contains($lowerMsg, 'mana') || str_contains($lowerMsg, 'show') || str_contains($lowerMsg, 'detail') || str_contains($lowerMsg, 'list') || str_contains($lowerMsg, 'docnum') || str_contains($lowerMsg, 'tabel') || str_contains($lowerMsg, 'cek') || str_contains($lowerMsg, 'lihat') || str_contains($lowerMsg, 'tampil');
+
+                if ($wantsList && $openCount > 0 && (str_contains($lowerMsg, 'open') || str_contains($lowerMsg, 'summary'))) {
+                    $openList = $baseSummary()->where(function ($q) {
+                        $q->whereNull('a.corrective_action')->orWhere('a.corrective_action', '!=', 1)
+                          ->orWhereNull('a.evidence')->orWhere('a.evidence', '!=', 1);
+                    })->limit(20)->get();
+
+                    $lines[] = "Daftar Data Genba OPEN ({$periodLabel}) - WAJIB tampilkan dalam tabel Markdown dengan hanya ID/DocNum dan Link asli berikut (JANGAN mengarang):";
+                    foreach ($openList as $row) {
+                        $encryptedId = str_replace('=', '-', Crypt::encryptString($row->SysID));
+                        $link = route('genba.preview', ['id' => $encryptedId]);
+                        $finding = mb_strimwidth(trim((string) ($row->findings ?? '')) ?: '-', 0, 70, '...');
+                        $dept = $row->asign_to_dept ?? '-';
+                        $lines[] = "- DocNum: [{$row->DocNum}]({$link}) | Dept: {$dept} | Temuan: {$finding}";
+                    }
+                }
+
+                if ($wantsList && $genbaPending > 0 && (str_contains($lowerMsg, 'belum approve') || str_contains($lowerMsg, 'blm di approve') || str_contains($lowerMsg, 'pending') || str_contains($lowerMsg, 'verification'))) {
+                    $pendingList = $baseGenba()->where(function ($q) {
+                        $q->whereNull('a.verification_result')->orWhere('a.verification_result', '');
+                    })->limit(20)->get();
+
+                    $lines[] = "Daftar Data Genba BELUM APPROVE ({$periodLabel}) - WAJIB tampilkan dalam tabel Markdown dengan hanya ID/DocNum dan Link asli berikut (JANGAN mengarang):";
+                    foreach ($pendingList as $row) {
+                        $encryptedId = str_replace('=', '-', Crypt::encryptString($row->SysID));
+                        $link = route('genba.preview', ['id' => $encryptedId]);
+                        $finding = mb_strimwidth(trim((string) ($row->findings ?? '')) ?: '-', 0, 70, '...');
+                        $dept = $row->asign_to_dept ?? '-';
+                        $lines[] = "- DocNum: [{$row->DocNum}]({$link}) | Dept: {$dept} | Temuan: {$finding}";
+                    }
+                }
+
+                if ($wantsList && $genbaRejected > 0 && (str_contains($lowerMsg, 'reject') || str_contains($lowerMsg, 'ditolak'))) {
+                    $rejectedList = $baseGenba()->where('a.verification_result', 2)->limit(20)->get();
+                    $lines[] = "Daftar Data Genba REJECTED ({$periodLabel}) - WAJIB tampilkan dalam tabel Markdown dengan hanya ID/DocNum dan Link asli berikut (JANGAN mengarang):";
+                    foreach ($rejectedList as $row) {
+                        $encryptedId = str_replace('=', '-', Crypt::encryptString($row->SysID));
+                        $link = route('genba.preview', ['id' => $encryptedId]);
+                        $finding = mb_strimwidth(trim((string) ($row->findings ?? '')) ?: '-', 0, 70, '...');
+                        $dept = $row->asign_to_dept ?? '-';
+                        $lines[] = "- DocNum: [{$row->DocNum}]({$link}) | Dept: {$dept} | Temuan: {$finding}";
+                    }
+                }
+            } catch (\Exception $e) {
+                $lines[] = "Data Execution Genba ({$periodLabel}): gagal mengambil ringkasan ({$e->getMessage()}).";
+            }
+        }
+
+        if ($askCar || !$askGenba) {
+            try {
+                $carQuery = DB::table('CsAuditCar');
+                $carClosedQuery = DB::table('CsAuditCar')->where('status', 'Closed');
+                $carOverdueQuery = DB::table('CsAuditCar')
+                    ->where('status', '<>', 'Closed')
+                    ->whereDate('due_date', '<', $today);
+
+                $carTotal = $carQuery->count();
+                $carClosed = $carClosedQuery->count();
+                $carOpen = $carTotal - $carClosed;
+                $carOverdue = $carOverdueQuery->count();
+
+                $lines[] = "Data Internal Audit (CAR): Total = {$carTotal}, Open/Belum Closed = {$carOpen}, Closed = {$carClosed}, Overdue = {$carOverdue}.";
+            } catch (\Exception $e) {
+                $lines[] = "Data Internal Audit (CAR): gagal mengambil ringkasan.";
+            }
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function formatMarkdownToHtml(string $text): string
+    {
+        $escaped = e(str_replace("\r\n", "\n", $text));
+        // Convert markdown links [label](url) to clickable links
+        $escaped = preg_replace(
+            '/\[([^\]]+)\]\((https?:\/\/[^\s\)]+|\/[^\s\)]+)\)/',
+            '<a href="$2" target="_blank" class="text-blue-600 hover:text-blue-800 underline font-semibold">$1</a>',
+            $escaped
         );
+        $escaped = preg_replace('/\*\*(.+?)\*\*/s', '<strong>$1</strong>', $escaped);
+        $escaped = preg_replace('/\*([^*\n]+?)\*/', '<em>$1</em>', $escaped);
+        $escaped = preg_replace('/^\s*[\*\-]\s+/m', '• ', $escaped);
+        $escaped = str_replace('*', '', $escaped);
+        $escaped = preg_replace('/`([^`]+)`/', '<code class="bg-slate-100 px-1 py-0.5 rounded text-xs font-mono">$1</code>', $escaped);
+
+        // Convert Markdown tables into clean HTML tables
+        $lines = explode("\n", $escaped);
+        $output = [];
+        $i = 0;
+        $count = count($lines);
+
+        while ($i < $count) {
+            if (
+                isset($lines[$i + 1]) &&
+                str_contains($lines[$i], '|') &&
+                preg_match('/^\s*\|?[\s:\-\|]+\|[\s:\-\|]*$/', $lines[$i + 1])
+            ) {
+                $headers = array_values(array_filter(array_map('trim', explode('|', trim($lines[$i], " \t|"))), fn ($v) => $v !== ''));
+                $tableHtml = '<div class="overflow-x-auto my-2 rounded-xl border border-slate-200"><table class="w-full text-xs text-left border-collapse">';
+                $tableHtml .= '<thead class="bg-slate-100 text-slate-700 font-semibold"><tr>';
+                foreach ($headers as $h) {
+                    $tableHtml .= '<th class="px-3 py-2 border-b border-slate-200 whitespace-nowrap">' . $h . '</th>';
+                }
+                $tableHtml .= '</tr></thead><tbody class="divide-y divide-slate-100 bg-white">';
+
+                $i += 2; // skip header and separator
+                while ($i < $count && str_contains($lines[$i], '|') && trim($lines[$i]) !== '') {
+                    $cells = array_map('trim', explode('|', trim($lines[$i], " \t|")));
+                    $tableHtml .= '<tr class="hover:bg-slate-50">';
+                    foreach ($cells as $idx => $c) {
+                        $nowrap = ($idx <= 2 || str_contains($c, '<a ')) ? ' whitespace-nowrap' : '';
+                        $tableHtml .= '<td class="px-3 py-2 text-slate-700 align-top' . $nowrap . '">' . $c . '</td>';
+                    }
+                    $tableHtml .= '</tr>';
+                    $i++;
+                }
+
+                $tableHtml .= '</tbody></table></div>';
+                $output[] = $tableHtml;
+                continue;
+            }
+
+            $output[] = $lines[$i] . '<br>';
+            $i++;
+        }
+
+        return implode('', $output);
     }
 }
