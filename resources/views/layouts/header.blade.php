@@ -38,8 +38,8 @@
             <!-- Right: Actions -->
             <div class="flex items-center gap-3">
                 <!-- Room Chat Agent -->
-                <a href="{{ route('agent.chat') }}" class="p-2 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors flex items-center justify-center" title="Agent Chat Room">
-                    <i class="fa-solid fa-comments text-base sm:text-lg"></i>
+                <a href="{{ route('agent.chat') }}" class="p-2 hover:bg-slate-100 rounded-lg transition-colors flex items-center justify-center" title="Asisten GRACE">
+                    <i class="fa-solid fa-robot text-base sm:text-lg bg-gradient-to-r from-purple-600 via-fuchsia-500 to-rose-500 bg-clip-text text-transparent leading-none"></i>
                 </a>
 
                 <!-- Notification Dropdown -->

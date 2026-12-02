@@ -1,6 +1,6 @@
 ---
 name: grace-read-only-data
-description: Aturan pengambilan data read-only untuk Asisten GRACE di project QEMS-GRACE. Gunakan skill ini saat mengambil atau menyajikan data audit, temuan, dan statistik tanpa melakukan insert, update, atau delete.
+description: Aturan pengambilan data read-only untuk Asisten GRACE di project QEMS-GRACE. Gunakan skill ini saat mengambil atau menyajikan data Genba, temuan, dan statistik tanpa melakukan insert, update, atau delete.
 ---
 
 # GRACE Read-Only Data Skill
