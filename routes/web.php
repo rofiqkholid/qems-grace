@@ -8,6 +8,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\SummaryGenbaController;
 use App\Http\Controllers\MasterController;
 use App\Http\Controllers\InternalAuditController;
+use App\Http\Controllers\ExternalAuditController;
 use App\Http\Controllers\AgentChatController;
 use App\Http\Controllers\KPICompanyController;
 use App\Http\Controllers\NotificationController;
@@ -74,10 +75,15 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/internal-audit/get-clause-titles', [InternalAuditController::class, 'getClauseTitles'])->name('internal_audit.get_clause_titles');
     Route::post('/internal-audit/detail/save-note', [InternalAuditController::class, 'saveDetailNote'])->name('internal_audit.detail.save_note');
 
-    // External Audit Routes (Placeholder)
-    Route::get('/external-audit', function () {
-        return view('genba-biq-intr.external-audit.external-audit');
-    })->name('external_audit');
+    // External Audit Routes
+    Route::get('/external-audit', [ExternalAuditController::class, 'index'])->name('external_audit');
+    Route::post('/external-audit/data', [ExternalAuditController::class, 'getData'])->name('external_audit.data');
+    Route::post('/external-audit/clause-detail', [ExternalAuditController::class, 'getClauseDetail'])->name('external_audit.clause_detail');
+    Route::get('/external-audit/create', [ExternalAuditController::class, 'create'])->name('external_audit.create');
+    Route::post('/external-audit', [ExternalAuditController::class, 'store'])->name('external_audit.store');
+    Route::get('/external-audit/{id}/edit', [ExternalAuditController::class, 'edit'])->name('external_audit.edit');
+    Route::put('/external-audit/{id}', [ExternalAuditController::class, 'update'])->name('external_audit.update');
+    Route::delete('/external-audit/{id}', [ExternalAuditController::class, 'destroy'])->name('external_audit.destroy');
 
     Route::get('/team', function () {
         return view('genba-biq-intr.setup.genba-team');
