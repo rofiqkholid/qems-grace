@@ -4,7 +4,6 @@
 
 @section('content')
 @include('layouts.sidebar')
-@include('components.toast')
 
 <!-- Main Content -->
 <div class="lg:ml-20 min-h-screen flex flex-col bg-slate-50">
@@ -66,13 +65,14 @@
                     <thead>
                         <tr>
                             <th class="w-[5%] text-center">No</th>
-                            <th class="w-[12%]">Report Date</th>
-                            <th class="w-[16%]">CAR / Request No</th>
-                            <th class="w-[22%]">Auditee</th>
-                            <th class="w-[18%]">Auditor</th>
-                            <th class="w-[10%]">Category</th>
-                            <th class="w-[9%]">Status</th>
-                            <th class="w-[8%] text-center">Action</th>
+                            <th class="w-[11%]">Report Date</th>
+                            <th class="w-[15%]">CAR / Request No</th>
+                            <th class="w-[16%]">Auditee</th>
+                            <th class="w-[15%]">Department Auditee</th>
+                            <th class="w-[14%]">Auditor</th>
+                            <th class="w-[9%]">Category</th>
+                            <th class="w-[8%]">Status</th>
+                            <th class="w-[7%] text-center">Action</th>
                         </tr>
                     </thead>
                     <tbody class="bg-white divide-y divide-slate-100">
@@ -153,14 +153,6 @@
     }
 
     document.addEventListener('DOMContentLoaded', function () {
-        @if (session('success'))
-            showToast(@json(session('success')), 'success');
-        @endif
-
-        @if (session('error'))
-            showToast(@json(session('error')), 'error');
-        @endif
-
         externalAuditTable = $('#externalAuditTable').DataTable({
             processing: true,
             serverSide: true,
@@ -209,11 +201,17 @@
                     }
                 },
                 {
+                    data: 'department_auditee',
+                    className: 'text-sm text-slate-700',
+                    render: function (data) {
+                        return data || '';
+                    }
+                },
+                {
                     data: 'auditor',
                     className: 'text-sm text-slate-700',
                     render: function (data) {
-                        if (!data) return '-';
-                        return `<span class="inline-block px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded">${data}</span>`;
+                        return data || '';
                     }
                 },
                 {

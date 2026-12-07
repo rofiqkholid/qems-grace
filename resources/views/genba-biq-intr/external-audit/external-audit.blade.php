@@ -4,7 +4,6 @@
 
 @section('content')
 @include('layouts.sidebar')
-@include('components.toast')
 
 <div class="lg:ml-20 min-h-screen flex flex-col bg-slate-50">
     @include('layouts.header')
@@ -107,6 +106,12 @@
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">External <span class="text-red-500">*</span></label>
                             <input type="text" name="audit_source" value="{{ old('audit_source', $audit->audit_source ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="External Audit">
                         </div>
+
+                        <!-- Department Auditee -->
+                        <div class="flex flex-col gap-1 sm:gap-1.5">
+                            <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Department Auditee</label>
+                            <input type="text" name="department_auditee" value="{{ old('department_auditee', $audit->department_auditee ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="e.g. Production / QA">
+                        </div>
                     </div>
                 </div>
 
@@ -114,47 +119,34 @@
                 <div class="border-t border-slate-100 pt-6">
                     <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-6">
                         <!-- Requirement No -->
-                        @php
-                            $selectedReqNo = old('requirement_no', $audit->requirement_no ?? '');
-                            $selectedClauseTitle = old('clause_title', $audit->clause_title ?? '');
-                        @endphp
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Requirement No.</label>
-                            <x-searchable-select
-                                name="requirement_no"
-                                id="requirementNo"
-                                label="Requirement No."
-                                hideLabel="true"
-                                apiUrl="{{ route('internal_audit.get_requirements') }}"
-                                updateEvent="update-requirement-no"
-                                changeEvent="requirement-no-changed"
-                                :initialOptions="!empty($selectedReqNo) ? [['id' => $selectedReqNo, 'name' => $selectedReqNo]] : []" />
+                            <input type="text" name="requirement_no" value="{{ old('requirement_no', $audit->requirement_no ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="e.g. 8.5.1">
                         </div>
                         <!-- Clause Title -->
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Clause Title</label>
-                            <x-searchable-select
-                                name="clause_title"
-                                id="clauseTitle"
-                                label="Clause Title"
-                                hideLabel="true"
-                                apiUrl="{{ route('internal_audit.get_clause_titles') }}"
-                                updateEvent="update-clause-title"
-                                dependencyEvent="requirement-no-changed"
-                                dependencyParam="requirement_no"
-                                changeEvent="clause-title-changed"
-                                :initialOptions="!empty($selectedClauseTitle) ? [['id' => $selectedClauseTitle, 'name' => $selectedClauseTitle]] : []" />
+                            <input type="text" name="clause_title" value="{{ old('clause_title', $audit->clause_title ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="e.g. Control of production and service provision">
                         </div>
                         <!-- Auditee -->
+                        @php
+                            $selectedAuditee = old('auditee', $audit->auditee ?? '');
+                        @endphp
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Auditee</label>
-                            <input type="text" name="auditee" value="{{ old('auditee', $audit->auditee ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="Production / Quality Assurance Team">
+                            <x-searchable-select
+                                name="auditee"
+                                id="auditee"
+                                label="Auditee"
+                                hideLabel="true"
+                                apiUrl="{{ route('internal_audit.get_users') }}"
+                                updateEvent="update-auditee"
+                                :initialOptions="!empty($selectedAuditee) ? [['id' => $selectedAuditee, 'name' => $selectedAuditee]] : []" />
                         </div>
                         <!-- Check Item -->
                         <div class="flex flex-col gap-1 sm:gap-1.5 col-span-2 sm:col-span-3">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Check Item</label>
-                            <input type="hidden" id="check_item_hidden" name="check_item" value="{{ old('check_item', $audit->check_item ?? '') }}">
-                            <textarea id="check_item_display" rows="2" disabled class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none text-slate-500 bg-slate-100 cursor-not-allowed select-none resize-none" placeholder="Verifikasi kelengkapan dokumen kerja standar operasional dan kepatuhan monitoring di area produksi">{{ old('check_item', $audit->check_item ?? '') }}</textarea>
+                            <textarea name="check_item" rows="2" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white resize-y" placeholder="Verifikasi kelengkapan dokumen kerja standar operasional dan kepatuhan monitoring di area produksi">{{ old('check_item', $audit->check_item ?? '') }}</textarea>
                         </div>
                     </div>
                 </div>
@@ -447,11 +439,8 @@
         @if (!empty($selectedCategory))
             window.dispatchEvent(new CustomEvent('update-finding-category', { detail: { id: @json($selectedCategory), name: @json($selectedCategory) } }));
         @endif
-        @if (!empty($selectedReqNo))
-            window.dispatchEvent(new CustomEvent('update-requirement-no', { detail: { id: @json($selectedReqNo), name: @json($selectedReqNo) } }));
-        @endif
-        @if (!empty($selectedClauseTitle))
-            window.dispatchEvent(new CustomEvent('update-clause-title', { detail: { id: @json($selectedClauseTitle), name: @json($selectedClauseTitle) } }));
+        @if (!empty($selectedAuditee))
+            window.dispatchEvent(new CustomEvent('update-auditee', { detail: { id: @json($selectedAuditee), name: @json($selectedAuditee) } }));
         @endif
     }
 
@@ -459,16 +448,10 @@
     window.addEventListener('load', syncSearchableSelects);
 
     document.addEventListener('DOMContentLoaded', function () {
-        @if (session('success'))
-            showToast(@json(session('success')), 'success');
-        @endif
-
-        @if (session('error'))
-            showToast(@json(session('error')), 'error');
-        @endif
-
         @if ($errors->any())
-            showToast(@json($errors->first()), 'error');
+            if (typeof showCentralAlert === 'function') {
+                showCentralAlert(@json($errors->first()), 'error');
+            }
         @endif
 
         const reportDateInput = document.getElementById('report_date');
@@ -511,33 +494,6 @@
                 dueDateDisplay.value = formatDateDisplay(this.value, 'short');
             });
         }
-
-        const checkItemHidden = document.getElementById('check_item_hidden');
-        const checkItemDisplay = document.getElementById('check_item_display');
-        window.addEventListener('clause-title-changed', function (e) {
-            const clauseTitle = (typeof e.detail === 'string' ? e.detail : (e.detail?.value ?? e.detail?.id ?? '')) || '';
-            const reqNo = document.querySelector('input[name="requirement_no"]')?.value || '';
-            if (!clauseTitle || !checkItemHidden || !checkItemDisplay) return;
-
-            fetch("{{ route('external_audit.clause_detail') }}", {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': "{{ csrf_token() }}"
-                },
-                body: JSON.stringify({
-                    requirement_no: reqNo,
-                    clause_title: clauseTitle
-                })
-            })
-            .then(res => res.json())
-            .then(data => {
-                const val = data.check_item || '';
-                checkItemHidden.value = val;
-                checkItemDisplay.value = val;
-            })
-            .catch(() => {});
-        });
 
         const rootCauseInput = document.getElementById('root_cause_file');
         const rootCausePreview = document.getElementById('root_cause_preview');

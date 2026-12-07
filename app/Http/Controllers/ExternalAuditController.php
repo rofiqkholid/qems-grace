@@ -35,6 +35,7 @@ class ExternalAuditController extends Controller
             $query->where(function ($q) use ($searchValue) {
                 $q->where('req_number', 'like', "%{$searchValue}%")
                     ->orWhere('auditee', 'like', "%{$searchValue}%")
+                    ->orWhere('department_auditee', 'like', "%{$searchValue}%")
                     ->orWhere('auditor', 'like', "%{$searchValue}%")
                     ->orWhere('finding_category', 'like', "%{$searchValue}%")
                     ->orWhere('clause_title', 'like', "%{$searchValue}%");
@@ -47,9 +48,10 @@ class ExternalAuditController extends Controller
             1 => 'report_date',
             2 => 'req_number',
             3 => 'auditee',
-            4 => 'auditor',
-            5 => 'finding_category',
-            6 => 'status',
+            4 => 'department_auditee',
+            5 => 'auditor',
+            6 => 'finding_category',
+            7 => 'status',
         ];
 
         $orderColIdx = (int) $request->input('order.0.column', 0);
@@ -275,6 +277,7 @@ class ExternalAuditController extends Controller
             'auditor' => 'required|string|max:255',
             'due_date' => 'required|date',
             'audit_source' => 'required|string|max:255',
+            'department_auditee' => 'nullable|string|max:255',
 
             'requirement_no' => 'nullable|string|max:255',
             'clause_title' => 'nullable|string|max:255',
@@ -343,6 +346,7 @@ class ExternalAuditController extends Controller
             'auditor' => $validated['auditor'] ?? null,
             'due_date' => $validated['due_date'] ?? null,
             'audit_source' => $validated['audit_source'] ?? null,
+            'department_auditee' => $validated['department_auditee'] ?? null,
 
             'requirement_no' => $validated['requirement_no'] ?? null,
             'clause_title' => $validated['clause_title'] ?? null,

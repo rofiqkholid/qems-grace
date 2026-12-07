@@ -25,3 +25,6 @@ docker-compose.yml
 Dockerfile
 
 Dockerfile.dev
+
+# Exclude local documentation files from repository
+/docs/
