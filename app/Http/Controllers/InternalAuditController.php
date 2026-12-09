@@ -49,13 +49,32 @@ class InternalAuditController extends Controller
                 ];
             });
 
+        $extDepts = DB::table('CsAuditExternal')
+            ->whereNotNull('department_auditee')
+            ->where('department_auditee', '<>', '')
+            ->distinct()
+            ->pluck('department_auditee');
+
+        $existingDeptNames = $departments->pluck('name')->map(fn($n) => strtolower(trim($n)))->toArray();
+        foreach ($extDepts as $extDept) {
+            if (!in_array(strtolower(trim($extDept)), $existingDeptNames)) {
+                $departments->push((object)[
+                    'Key1' => $extDept,
+                    'Desc' => $extDept,
+                    'id' => $extDept,
+                    'name' => $extDept
+                ]);
+            }
+        }
+
         $baseQuery = DB::table('CsAuditCar')
             ->whereNotNull('department')
             ->where('department', '<>', '')
             ->whereNotNull('finding')
             ->where('finding', '<>', '');
 
-        $carCount = (clone $baseQuery)->whereIn('finding_category', ['Minor', 'Mayor'])->count();
+        $carCount = (clone $baseQuery)->whereIn('finding_category', ['Minor', 'Mayor'])->count()
+            + DB::table('CsAuditExternal')->whereIn('finding_category', ['Minor', 'Mayor'])->count();
         
         $okeCount = DB::table('CsAuditDetail')
             ->where(function($q) {
@@ -65,7 +84,8 @@ class InternalAuditController extends Controller
 
         $ofiCount = DB::table('CsAuditDetail')
             ->where('judgment', 'OFI')
-            ->count();
+            ->count()
+            + DB::table('CsAuditExternal')->where('finding_category', 'OFI')->count();
 
         return view('genba-biq-intr.internal-audit.internal-action-report', compact('departments', 'carCount', 'okeCount', 'ofiCount'));
     }
@@ -1616,7 +1636,12 @@ class InternalAuditController extends Controller
     public function getCars(Request $request)
     {
         $category = $request->input('finding_category', 'CAR');
+        $auditScope = $request->input('audit_scope', 'internal');
         $isCarQuery = !in_array($category, ['OKE', 'OK', 'OFI']);
+
+        if ($auditScope !== 'internal') {
+            return $this->getCombinedActionReportData($request, $category, $auditScope, $isCarQuery);
+        }
 
         if ($isCarQuery) {
             $query = DB::table('CsAuditCar as a')
@@ -1907,6 +1932,367 @@ class InternalAuditController extends Controller
                 $auditTypeFormatted = 'Audit Quality - System';
             } elseif ($rawAuditType === 'Environment') {
                 $auditTypeFormatted = 'Audit Lingkungan - Environment';
+            } elseif (!empty($rawAuditType)) {
+                $auditTypeFormatted = $rawAuditType;
+            }
+
+            $data[] = [
+                'no' => $no++,
+                'req_number' => $post->req_number ?? '',
+                'note' => $post->note ?? '',
+                'audit_type' => $auditTypeFormatted,
+                'department' => $post->department ?? '',
+                'finding_category' => $statusBadge,
+                'auditor' => $auditorHtml,
+                'auditee' => $post->header_auditee ?? $post->auditee ?? '',
+                'audit_date' => isset($post->audit_date) ? \Carbon\Carbon::parse($post->audit_date)->format('d-m-Y') : '',
+                'action' => $action,
+                'schedule_hash_id' => $post->schedule_hash_id ?? null,
+                'checksheet_item_id' => $post->checksheet_item_id ?? null
+            ];
+        }
+
+        return response()->json([
+            "draw" => intval($request->input('draw')),
+            "recordsTotal" => intval($totalData),
+            "recordsFiltered" => intval($totalFiltered),
+            "data" => $data
+        ]);
+    }
+
+    private function getCombinedActionReportData(Request $request, string $category, string $auditScope, bool $isCarQuery)
+    {
+        $searchValue = $request->input('search.value');
+        $dateFrom = $request->input('date_from');
+        $dateTo = $request->input('date_to');
+        $dept = $request->input('dept');
+        $auditType = $request->input('audit_type');
+
+        if ($isCarQuery) {
+            $internalQuery = DB::table('CsAuditCar as a')
+                ->leftJoin('CsAuditDetail as b', 'b.id', '=', 'a.audit_detail_id')
+                ->leftJoin('CsAuditHeader as c', 'c.id', '=', 'b.audit_header_id')
+                ->whereNotNull('a.department')
+                ->where('a.department', '<>', '')
+                ->whereNotNull('a.finding')
+                ->where('a.finding', '<>', '')
+                ->whereNotNull('a.clause_title')
+                ->where('a.clause_title', '<>', '')
+                ->select(
+                    DB::raw("'internal' as source_type"),
+                    'a.id',
+                    DB::raw('NULL as detail_id'),
+                    'a.req_number',
+                    'b.note',
+                    'c.audit_date',
+                    'c.audit_type',
+                    'a.department',
+                    'a.finding_category',
+                    'a.auditor',
+                    'a.auditee',
+                    'c.auditee as header_auditee',
+                    'c.hash_id as schedule_hash_id',
+                    'b.checksheet_item_id',
+                    'a.created_at'
+                );
+
+            if ($category === 'CAR') {
+                $internalQuery->whereIn('a.finding_category', ['Minor', 'Mayor']);
+            } else {
+                $internalQuery->where('a.finding_category', $category);
+            }
+
+            if (!empty($searchValue)) {
+                $internalQuery->where(function ($q) use ($searchValue) {
+                    $q->where('a.req_number', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('a.department', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('a.auditor', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('a.auditee', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('a.finding_category', 'LIKE', "%{$searchValue}%");
+                });
+            }
+            if (!empty($dateFrom)) $internalQuery->whereDate('a.created_at', '>=', $dateFrom);
+            if (!empty($dateTo)) $internalQuery->whereDate('a.created_at', '<=', $dateTo);
+            if (!empty($dept)) $internalQuery->where('a.department', $dept);
+            if (!empty($auditType)) {
+                $typeVal = $auditType;
+                if (str_contains($typeVal, 'Product')) $typeVal = 'Product';
+                elseif (str_contains($typeVal, 'Process')) $typeVal = 'Process';
+                elseif (str_contains($typeVal, 'System')) $typeVal = 'System';
+                elseif (str_contains($typeVal, 'Environment')) $typeVal = 'Environment';
+                $internalQuery->where('c.audit_type', $typeVal);
+            }
+
+            $externalQuery = DB::table('CsAuditExternal as e')
+                ->select(
+                    DB::raw("'external' as source_type"),
+                    'e.id',
+                    DB::raw('NULL as detail_id'),
+                    'e.req_number',
+                    'e.finding as note',
+                    'e.report_date as audit_date',
+                    DB::raw("'External' as audit_type"),
+                    'e.department_auditee as department',
+                    'e.finding_category',
+                    'e.auditor',
+                    'e.auditee',
+                    'e.auditee as header_auditee',
+                    DB::raw('NULL as schedule_hash_id'),
+                    DB::raw('NULL as checksheet_item_id'),
+                    'e.created_at'
+                );
+
+            if ($category === 'CAR') {
+                $externalQuery->whereIn('e.finding_category', ['Minor', 'Mayor']);
+            } else {
+                $externalQuery->where('e.finding_category', $category);
+            }
+
+            if (!empty($searchValue)) {
+                $externalQuery->where(function ($q) use ($searchValue) {
+                    $q->where('e.req_number', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.department_auditee', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.auditor', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.auditee', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.finding_category', 'LIKE', "%{$searchValue}%");
+                });
+            }
+            if (!empty($dateFrom)) $externalQuery->whereDate('e.report_date', '>=', $dateFrom);
+            if (!empty($dateTo)) $externalQuery->whereDate('e.report_date', '<=', $dateTo);
+            if (!empty($dept)) $externalQuery->where('e.department_auditee', $dept);
+            if (!empty($auditType)) {
+                $externalQuery->whereRaw('1 = 0');
+            }
+
+            $internalTotal = DB::table('CsAuditCar')
+                ->whereNotNull('department')->where('department', '<>', '')
+                ->whereNotNull('finding')->where('finding', '<>', '')
+                ->whereIn('finding_category', ['Minor', 'Mayor'])
+                ->count();
+            $externalTotal = DB::table('CsAuditExternal')
+                ->whereIn('finding_category', ['Minor', 'Mayor'])
+                ->count();
+        } else {
+            $internalQuery = DB::table('CsAuditDetail as b')
+                ->join('CsAuditHeader as c', 'c.id', '=', 'b.audit_header_id')
+                ->leftJoin('CsAuditCar as a', 'a.audit_detail_id', '=', 'b.id')
+                ->select(
+                    DB::raw("'internal' as source_type"),
+                    'a.id as id',
+                    'b.id as detail_id',
+                    'a.req_number',
+                    'b.note',
+                    'c.audit_date',
+                    'c.audit_type',
+                    'c.auditee_dept as department',
+                    'b.judgment as finding_category',
+                    'c.auditor_names as auditor',
+                    'c.auditee as auditee',
+                    'c.auditee as header_auditee',
+                    'c.hash_id as schedule_hash_id',
+                    'b.checksheet_item_id',
+                    'b.created_at'
+                );
+
+            if ($category === 'OKE' || $category === 'OK') {
+                $internalQuery->where(function ($q) {
+                    $q->where('b.judgment', 'OKE')->orWhere('b.judgment', 'OK');
+                });
+            } else {
+                $internalQuery->where('b.judgment', $category);
+            }
+
+            if (!empty($searchValue)) {
+                $internalQuery->where(function ($q) use ($searchValue) {
+                    $q->where('b.note', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('c.auditee_dept', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('c.auditor_names', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('c.auditee', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('b.judgment', 'LIKE', "%{$searchValue}%");
+                });
+            }
+            if (!empty($dateFrom)) $internalQuery->whereDate('b.created_at', '>=', $dateFrom);
+            if (!empty($dateTo)) $internalQuery->whereDate('b.created_at', '<=', $dateTo);
+            if (!empty($dept)) $internalQuery->where('c.auditee_dept', $dept);
+            if (!empty($auditType)) {
+                $typeVal = $auditType;
+                if (str_contains($typeVal, 'Product')) $typeVal = 'Product';
+                elseif (str_contains($typeVal, 'Process')) $typeVal = 'Process';
+                elseif (str_contains($typeVal, 'System')) $typeVal = 'System';
+                elseif (str_contains($typeVal, 'Environment')) $typeVal = 'Environment';
+                $internalQuery->where('c.audit_type', $typeVal);
+            }
+
+            $externalQuery = DB::table('CsAuditExternal as e')
+                ->select(
+                    DB::raw("'external' as source_type"),
+                    'e.id',
+                    DB::raw('NULL as detail_id'),
+                    'e.req_number',
+                    'e.finding as note',
+                    'e.report_date as audit_date',
+                    DB::raw("'External' as audit_type"),
+                    'e.department_auditee as department',
+                    'e.finding_category',
+                    'e.auditor',
+                    'e.auditee',
+                    'e.auditee as header_auditee',
+                    DB::raw('NULL as schedule_hash_id'),
+                    DB::raw('NULL as checksheet_item_id'),
+                    'e.created_at'
+                );
+
+            if ($category === 'OKE' || $category === 'OK') {
+                $externalQuery->whereIn('e.finding_category', ['OKE', 'OK']);
+            } else {
+                $externalQuery->where('e.finding_category', $category);
+            }
+
+            if (!empty($searchValue)) {
+                $externalQuery->where(function ($q) use ($searchValue) {
+                    $q->where('e.finding', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.req_number', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.department_auditee', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.auditor', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.auditee', 'LIKE', "%{$searchValue}%")
+                        ->orWhere('e.finding_category', 'LIKE', "%{$searchValue}%");
+                });
+            }
+            if (!empty($dateFrom)) $externalQuery->whereDate('e.report_date', '>=', $dateFrom);
+            if (!empty($dateTo)) $externalQuery->whereDate('e.report_date', '<=', $dateTo);
+            if (!empty($dept)) $externalQuery->where('e.department_auditee', $dept);
+            if (!empty($auditType)) {
+                $externalQuery->whereRaw('1 = 0');
+            }
+
+            $internalTotal = DB::table('CsAuditDetail as b')
+                ->join('CsAuditHeader as c', 'c.id', '=', 'b.audit_header_id')
+                ->where(function ($q) use ($category) {
+                    if ($category === 'OKE' || $category === 'OK') {
+                        $q->where('b.judgment', 'OKE')->orWhere('b.judgment', 'OK');
+                    } else {
+                        $q->where('b.judgment', $category);
+                    }
+                })
+                ->count();
+            $externalTotal = DB::table('CsAuditExternal')
+                ->where(function ($q) use ($category) {
+                    if ($category === 'OKE' || $category === 'OK') {
+                        $q->whereIn('finding_category', ['OKE', 'OK']);
+                    } else {
+                        $q->where('finding_category', $category);
+                    }
+                })
+                ->count();
+        }
+
+        if ($auditScope === 'external') {
+            $query = DB::query()->fromSub($externalQuery, 'combined');
+            $totalData = $externalTotal;
+        } else {
+            $unionQuery = $internalQuery->unionAll($externalQuery);
+            $query = DB::query()->fromSub($unionQuery, 'combined');
+            $totalData = $internalTotal + $externalTotal;
+        }
+
+        $totalFiltered = (clone $query)->count();
+        $limit = $request->input('length', 10);
+        $start = $request->input('start', 0);
+
+        $posts = $query->orderBy('created_at', 'desc')
+            ->offset($start)
+            ->limit($limit)
+            ->get();
+
+        $data = [];
+        $no = $start + 1;
+        $hasDeletePermission = UserMenuPermission::canDelete(110);
+
+        foreach ($posts as $post) {
+            $statusBadge = $post->finding_category ?? 'OFI';
+            $action = '-';
+
+            if ($post->source_type === 'external') {
+                $editUrl = route('external_audit.edit', $post->id);
+                $action = '<div class="flex items-center justify-start gap-2">';
+                $action .= '
+                    <a href="' . $editUrl . '" title="Preview" class="w-10 h-10 flex items-center justify-center rounded-xl bg-blue-50 text-blue-500 hover:bg-blue-100 hover:text-blue-600 transition-all duration-200">
+                        <span class="flex items-center justify-center">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-blue-500" viewBox="0 0 24 24" fill="none">
+                                <path opacity="0.3" d="M10 4H21C21.6 4 22 4.4 22 5V7H10V4Z" fill="currentColor"></path>
+                                <path opacity="0.3" d="M10.3 15.3L11 14.6L8.70002 12.3C8.30002 11.9 7.7 11.9 7.3 12.3C6.9 12.7 6.9 13.3 7.3 13.7L10.3 16.7C9.9 16.3 9.9 15.7 10.3 15.3Z" fill="currentColor"></path>
+                                <path d="M10.4 3.60001L12 6H21C21.6 6 22 6.4 22 7V19C22 19.6 21.6 20 21 20H3C2.4 20 2 19.6 2 19V4C2 3.4 2.4 3 3 3H9.20001C9.70001 3 10.2 3.20001 10.4 3.60001ZM11.7 16.7L16.7 11.7C17.1 11.3 17.1 10.7 16.7 10.3C16.3 9.89999 15.7 9.89999 15.3 10.3L11 14.6L8.70001 12.3C8.30001 11.9 7.69999 11.9 7.29999 12.3C6.89999 12.7 6.89999 13.3 7.29999 13.7L10.3 16.7C10.5 16.9 10.8 17 11 17C11.2 17 11.5 16.9 11.7 16.7Z" fill="currentColor"></path>
+                            </svg>
+                        </span>
+                    </a>';
+
+                if ($hasDeletePermission) {
+                    $action .= '
+                        <button type="button" title="Delete" class="w-10 h-10 flex items-center justify-center rounded-xl bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 transition-all duration-200 cursor-pointer" id="btn_f_genba_conform_delete_' . $no . '" onclick="deleteExternalAudit(' . $post->id . ',' . $no . ')">
+                            <span id="icon_f_genba_conform_delete_' . $no . '" class="flex items-center justify-center">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-red-600" viewBox="0 0 24 24" fill="none">
+                                    <path opacity="0.3" d="M5 9C5 8.44772 5.44772 8 6 8H18C18.5523 8 19 8.44772 19 9V18C19 19.6569 17.6569 21 16 21H8C6.34315 21 5 19.6569 5 18V9Z" fill="currentColor"/>
+                                    <path d="M5 5C5 4.44772 5.44772 4 6 4H18C18.5523 4 19 4.44772 19 5V7H5V5Z" fill="currentColor"/>
+                                    <path d="M9 4C9 3.44772 9.44772 3 10 3H14C14.5523 3 15 3.44772 15 4V4H9V4Z" fill="currentColor"/>
+                                </svg>
+                            </span>
+                            <span id="loader_f_genba_conform_delete_' . $no . '" class="hidden animate-spin rounded-full h-4 w-4 border-b-2 border-current"></span>
+                        </button>';
+                }
+                $action .= '</div>';
+            } elseif ($isCarQuery && isset($post->id)) {
+                $sys_id = "'" . $this->encryptCarId($post->id) . "'";
+                $action = '<div class="flex items-center justify-start gap-2">';
+                $action .= '
+                    <button type="button" title="Preview" class="w-10 h-10 flex items-center justify-center rounded-xl bg-blue-50 text-blue-500 hover:bg-blue-100 hover:text-blue-600 transition-all duration-200" id="btn_form_view_doc_' . $no . '" onclick="document_preview(' . $sys_id . ',' . $no . ')">
+                        <span id="svg_form_view_doc_' . $no . '" class="flex items-center justify-center">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-blue-500" viewBox="0 0 24 24" fill="none">
+                                <path opacity="0.3" d="M10 4H21C21.6 4 22 4.4 22 5V7H10V4Z" fill="currentColor"></path>
+                                <path opacity="0.3" d="M10.3 15.3L11 14.6L8.70002 12.3C8.30002 11.9 7.7 11.9 7.3 12.3C6.9 12.7 6.9 13.3 7.3 13.7L10.3 16.7C9.9 16.3 9.9 15.7 10.3 15.3Z" fill="currentColor"></path>
+                                <path d="M10.4 3.60001L12 6H21C21.6 6 22 6.4 22 7V19C22 19.6 21.6 20 21 20H3C2.4 20 2 19.6 2 19V4C2 3.4 2.4 3 3 3H9.20001C9.70001 3 10.2 3.20001 10.4 3.60001ZM11.7 16.7L16.7 11.7C17.1 11.3 17.1 10.7 16.7 10.3C16.3 9.89999 15.7 9.89999 15.3 10.3L11 14.6L8.70001 12.3C8.30001 11.9 7.69999 11.9 7.29999 12.3C6.89999 12.7 6.89999 13.3 7.29999 13.7L10.3 16.7C10.5 16.9 10.8 17 11 17C11.2 17 11.5 16.9 11.7 16.7Z" fill="currentColor"></path>
+                            </svg>
+                        </span>
+                        <span id="spinner_form_view_doc_' . $no . '" class="hidden animate-spin rounded-full h-4 w-4 border-b-2 border-current"></span>
+                    </button>';
+
+                if ($hasDeletePermission) {
+                    $action .= '
+                        <button type="button" title="Delete" class="w-10 h-10 flex items-center justify-center rounded-xl bg-red-50 text-red-500 hover:bg-red-100 hover:text-red-600 transition-all duration-200" id="btn_f_genba_conform_delete_' . $no . '" onclick="f_genba_conform_delete(' . $sys_id . ',' . $no . ')">
+                            <span id="icon_f_genba_conform_delete_' . $no . '" class="flex items-center justify-center">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-red-600" viewBox="0 0 24 24" fill="none">
+                                    <path opacity="0.3" d="M5 9C5 8.44772 5.44772 8 6 8H18C18.5523 8 19 8.44772 19 9V18C19 19.6569 17.6569 21 16 21H8C6.34315 21 5 19.6569 5 18V9Z" fill="currentColor"/>
+                                    <path d="M5 5C5 4.44772 5.44772 4 6 4H18C18.5523 4 19 4.44772 19 5V7H5V5Z" fill="currentColor"/>
+                                    <path d="M9 4C9 3.44772 9.44772 3 10 3H14C14.5523 3 15 3.44772 15 4V4H9V4Z" fill="currentColor"/>
+                                </svg>
+                            </span>
+                            <span id="loader_f_genba_conform_delete_' . $no . '" class="hidden animate-spin rounded-full h-4 w-4 border-b-2 border-current"></span>
+                        </button>';
+                }
+                $action .= '</div>';
+            }
+
+            $auditorHtml = '';
+            if (!empty($post->auditor)) {
+                $auditors = array_filter(preg_split('/\s*[,&]\s*/', html_entity_decode($post->auditor, ENT_QUOTES, 'UTF-8')));
+                $auditorHtml = '<div class="flex flex-wrap gap-1">';
+                foreach ($auditors as $aud) {
+                    $auditorHtml .= '<span class="px-2 py-1 bg-white border border-slate-200 text-[12px] font-semibold text-slate-700 uppercase tracking-tight">' . trim($aud) . '</span>';
+                }
+                $auditorHtml .= '</div>';
+            }
+
+            $rawAuditType = $post->audit_type ?? '';
+            $auditTypeFormatted = '-';
+            if ($rawAuditType === 'Product') {
+                $auditTypeFormatted = 'Audit Quality - Product';
+            } elseif ($rawAuditType === 'Process') {
+                $auditTypeFormatted = 'Audit Quality - Process';
+            } elseif ($rawAuditType === 'System') {
+                $auditTypeFormatted = 'Audit Quality - System';
+            } elseif ($rawAuditType === 'Environment') {
+                $auditTypeFormatted = 'Audit Lingkungan - Environment';
+            } elseif ($rawAuditType === 'External') {
+                $auditTypeFormatted = 'External Audit';
             } elseif (!empty($rawAuditType)) {
                 $auditTypeFormatted = $rawAuditType;
             }

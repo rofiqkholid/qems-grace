@@ -73,6 +73,16 @@
                         </div>
                     </div>
 
+                    <!-- Audit Scope Filter (All / Internal / External) -->
+                    <div class="col-span-1 lg:col-span-auto w-full lg:w-auto">
+                        <select id="auditScopeFilter"
+                            class="w-full lg:w-[150px] px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none bg-white text-slate-700">
+                            <option value="all" selected>All Audit</option>
+                            <option value="internal">Internal</option>
+                            <option value="external">External</option>
+                        </select>
+                    </div>
+
                     <!-- Audit Type Filter -->
                     <div class="col-span-1 lg:col-span-auto w-full lg:w-auto min-w-0 lg:min-w-[200px]">
                         <x-searchable-select
@@ -183,6 +193,7 @@
     $(document).ready(function() {
         // Restore persisted filters from localStorage
         const initialTab = localStorage.getItem('internal_action_report_active_tab') || 'CAR';
+        const savedAuditScope = localStorage.getItem('internal_action_report_audit_scope') || 'all';
         const savedAuditType = localStorage.getItem('internal_action_report_audit_type') || '';
         const savedDept = localStorage.getItem('internal_action_report_dept') || '';
         const savedDateFrom = localStorage.getItem('internal_action_report_date_from') || '';
@@ -190,6 +201,7 @@
         const savedSearch = localStorage.getItem('internal_action_report_search') || '';
 
         $('#categoryFilter').val(initialTab);
+        $('#auditScopeFilter').val(savedAuditScope);
         if (savedDateFrom) {
             $('#dateFrom').val(savedDateFrom).attr('data-has-value', 'true');
         }
@@ -254,6 +266,7 @@
                     d.search = { value: $('#searchInput').val() };
                     d.date_from = $('#dateFrom').val();
                     d.date_to = $('#dateTo').val();
+                    d.audit_scope = $('#auditScopeFilter').val() || 'all';
                     d.audit_type = $('#auditTypeFilter').val();
                     d.dept = $('#deptFilter').val();
                     d.finding_category = $('#categoryFilter').val();
@@ -364,7 +377,8 @@
         table.columns.adjust().draw(false);
 
         // Auto-filter on change and persist to localStorage
-        $('#dateFrom, #dateTo, #auditTypeFilter, #deptFilter, #categoryFilter').on('change', function() {
+        $('#dateFrom, #dateTo, #auditScopeFilter, #auditTypeFilter, #deptFilter, #categoryFilter').on('change', function() {
+            localStorage.setItem('internal_action_report_audit_scope', $('#auditScopeFilter').val() || 'all');
             localStorage.setItem('internal_action_report_audit_type', $('#auditTypeFilter').val() || '');
             localStorage.setItem('internal_action_report_dept', $('#deptFilter').val() || '');
             localStorage.setItem('internal_action_report_date_from', $('#dateFrom').val() || '');
@@ -377,7 +391,9 @@
             $('#searchInput').val('');
             $('#dateFrom').val('').removeAttr('data-has-value');
             $('#dateTo').val('').removeAttr('data-has-value');
+            $('#auditScopeFilter').val('all');
 
+            localStorage.removeItem('internal_action_report_audit_scope');
             localStorage.removeItem('internal_action_report_audit_type');
             localStorage.removeItem('internal_action_report_dept');
             localStorage.removeItem('internal_action_report_date_from');
@@ -412,10 +428,19 @@
 
     // Delete confirmation variables
     var deleteTargetSysId = null;
+    var deleteTargetExternalId = null;
     var deleteTargetNo = null;
 
     function f_genba_conform_delete(sysId, no) {
         deleteTargetSysId = sysId;
+        deleteTargetExternalId = null;
+        deleteTargetNo = no;
+        $('#deleteConfirmModal').removeClass('hidden');
+    }
+
+    function deleteExternalAudit(id, no) {
+        deleteTargetSysId = null;
+        deleteTargetExternalId = id;
         deleteTargetNo = no;
         $('#deleteConfirmModal').removeClass('hidden');
     }
@@ -423,13 +448,15 @@
     function closeDeleteModal() {
         $('#deleteConfirmModal').addClass('hidden');
         deleteTargetSysId = null;
+        deleteTargetExternalId = null;
         deleteTargetNo = null;
     }
 
     function executeDelete() {
-        if (!deleteTargetSysId) return;
+        if (!deleteTargetSysId && !deleteTargetExternalId) return;
 
         var sysId = deleteTargetSysId;
+        var externalId = deleteTargetExternalId;
         var no = deleteTargetNo;
 
         // Show loader on button
@@ -437,6 +464,37 @@
         $('#loader_f_genba_conform_delete_' + no).removeClass('hidden');
 
         closeDeleteModal();
+
+        if (externalId) {
+            $.ajax({
+                url: "{{ url('/external-audit') }}/" + externalId,
+                type: 'POST',
+                headers: {
+                    'Accept': 'application/json'
+                },
+                data: {
+                    _token: "{{ csrf_token() }}",
+                    _method: 'DELETE'
+                },
+                success: function(response) {
+                    $('#icon_f_genba_conform_delete_' + no).removeClass('hidden');
+                    $('#loader_f_genba_conform_delete_' + no).addClass('hidden');
+
+                    if (response.success) {
+                        showToast(response.message || 'Data External Audit berhasil dihapus.', 'success');
+                        $('#findingsTable').DataTable().ajax.reload();
+                    } else {
+                        showToast(response.message || 'Failed to delete External Audit.', 'error');
+                    }
+                },
+                error: function() {
+                    $('#icon_f_genba_conform_delete_' + no).removeClass('hidden');
+                    $('#loader_f_genba_conform_delete_' + no).addClass('hidden');
+                    showToast('An error occurred.', 'error');
+                }
+            });
+            return;
+        }
 
         $.ajax({
             url: "{{ route('internal_audit.cars.delete') }}",
