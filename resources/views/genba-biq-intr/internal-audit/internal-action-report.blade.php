@@ -74,13 +74,19 @@
                     </div>
 
                     <!-- Audit Scope Filter (All / Internal / External) -->
-                    <div class="col-span-1 lg:col-span-auto w-full lg:w-auto">
-                        <select id="auditScopeFilter"
-                            class="w-full lg:w-[150px] px-3 py-2 border border-slate-300 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none bg-white text-slate-700">
-                            <option value="all" selected>All Audit</option>
-                            <option value="internal">Internal</option>
-                            <option value="external">External</option>
-                        </select>
+                    <div class="col-span-1 lg:col-span-auto w-full lg:w-auto min-w-0 lg:min-w-[160px]">
+                        <x-searchable-select
+                            name="audit_scope"
+                            id="auditScopeFilter"
+                            label="Audit Scope"
+                            :initialOptions="[
+                                ['id' => 'all', 'name' => 'All Audit'],
+                                ['id' => 'internal', 'name' => 'Internal'],
+                                ['id' => 'external', 'name' => 'External']
+                            ]"
+                            valueField="id"
+                            updateEvent="reset-audit-scope"
+                            hideLabel="true" />
                     </div>
 
                     <!-- Audit Type Filter -->
@@ -231,6 +237,17 @@
         });
 
         // Restore searchable-select components
+        const auditScopeNames = {
+            'all': 'All Audit',
+            'internal': 'Internal',
+            'external': 'External'
+        };
+
+        setTimeout(() => {
+            const scopeName = auditScopeNames[savedAuditScope] || 'All Audit';
+            window.dispatchEvent(new CustomEvent('reset-audit-scope', { detail: { id: savedAuditScope, name: scopeName } }));
+        }, 100);
+
         const auditTypeNames = {
             'Product': 'Audit Quality - Product',
             'Process': 'Audit Quality - Process',
@@ -391,7 +408,6 @@
             $('#searchInput').val('');
             $('#dateFrom').val('').removeAttr('data-has-value');
             $('#dateTo').val('').removeAttr('data-has-value');
-            $('#auditScopeFilter').val('all');
 
             localStorage.removeItem('internal_action_report_audit_scope');
             localStorage.removeItem('internal_action_report_audit_type');
@@ -401,6 +417,7 @@
             localStorage.removeItem('internal_action_report_search');
             
             // Reset searchable-select components
+            window.dispatchEvent(new CustomEvent('reset-audit-scope', { detail: { id: 'all', name: 'All Audit' } }));
             window.dispatchEvent(new CustomEvent('reset-audit-type', { detail: '' }));
             window.dispatchEvent(new CustomEvent('reset-dept', { detail: '' }));
             
