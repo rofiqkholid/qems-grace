@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use App\Support\GraceStorage;
 
 class ExecutionGenbaController extends Controller
 {
@@ -230,7 +231,7 @@ class ExecutionGenbaController extends Controller
             if ($request->hasFile('verif_img')) {
                 $file = $request->file('verif_img');
                 $fileName = time() . '_' . $decrypted_id . '.' . $file->getClientOriginalExtension();
-                $file->move(public_path('verif-photo/photos'), $fileName);
+                $file->move(GraceStorage::ensureDir('verif-photo/photos'), $fileName);
                 $dbPath = 'photos/' . $fileName;
             } else {
                 return response()->json(['status' => 'error', 'message' => 'Verification photo is required!']);
@@ -275,10 +276,7 @@ class ExecutionGenbaController extends Controller
 
             if ($existing && $existing->verif_img) {
                 // Now verif_img includes 'photos/', so we look in 'verif-photo/'
-                $filePath = public_path('verif-photo/' . $existing->verif_img);
-                if (file_exists($filePath)) {
-                    unlink($filePath);
-                }
+                GraceStorage::delete('verif-photo/' . $existing->verif_img);
             }
 
             // Update the record: Set verification_result to NULL

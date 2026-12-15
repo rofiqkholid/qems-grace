@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Carbon\Carbon;
+use App\Support\GraceStorage;
 
 class GenbaManagementController extends Controller
 {
@@ -195,10 +196,7 @@ class GenbaManagementController extends Controller
             if ($detail && !empty($detail->Path)) {
                 $paths = explode(',', $detail->Path);
                 foreach ($paths as $path) {
-                    $filePath = public_path('findings-photo/' . trim($path));
-                    if (file_exists($filePath) && is_file($filePath)) {
-                        @unlink($filePath);
-                    }
+                    GraceStorage::delete('findings-photo/' . trim($path));
                 }
             }
 
@@ -463,10 +461,7 @@ class GenbaManagementController extends Controller
                 if (!empty($detail->Path)) {
                     $paths = explode(',', $detail->Path);
                     foreach ($paths as $path) {
-                        $filePath = public_path('findings-photo/' . trim($path));
-                        if (file_exists($filePath) && is_file($filePath)) {
-                            @unlink($filePath);
-                        }
+                        GraceStorage::delete('findings-photo/' . trim($path));
                     }
                 }
             }
@@ -1087,19 +1082,16 @@ class GenbaManagementController extends Controller
                     $imageData = base64_decode($imageBase64);
                     $imageName = uniqid() . '_' . time() . ".{$type}";
                     $path = 'photos/' . $imageName;
-                    $fullPath = public_path('findings-photo/' . $path);
-
-                    // Create directory if not exists
-                    if (!file_exists(public_path('findings-photo/photos'))) {
-                        mkdir(public_path('findings-photo/photos'), 0755, true);
-                    }
+                    $uploadDir = GraceStorage::ensureDir('findings-photo/photos');
+                    $fullPath = $uploadDir . '/' . $imageName;
 
                     file_put_contents($fullPath, $imageData);
                     $photoPaths[] = $path;
                 } elseif ($image instanceof \Illuminate\Http\UploadedFile) {
                     $imageName = uniqid() . '_' . time() . '.' . $image->getClientOriginalExtension();
                     $path = 'photos/' . $imageName;
-                    $image->move(public_path('findings-photo/photos'), $imageName);
+                    $uploadDir = GraceStorage::ensureDir('findings-photo/photos');
+                    $image->move($uploadDir, $imageName);
                     $photoPaths[] = $path;
                 }
             }
@@ -1182,10 +1174,7 @@ class GenbaManagementController extends Controller
             $oldPaths = !empty($targetRow->Path) ? explode(',', $targetRow->Path) : [];
             $deletedPaths = array_diff($oldPaths, $photoPaths);
             foreach ($deletedPaths as $delPath) {
-                $filePath = public_path('findings-photo/' . trim($delPath));
-                if (file_exists($filePath) && is_file($filePath)) {
-                    @unlink($filePath);
-                }
+                GraceStorage::delete('findings-photo/' . trim($delPath));
             }
 
             // Update existing row
@@ -1343,10 +1332,7 @@ class GenbaManagementController extends Controller
 
         // Process new photos
         if (!empty($dataphoto) && is_array($dataphoto)) {
-            $uploadPath = public_path('evidence-photo/photos');
-            if (!file_exists($uploadPath)) {
-                mkdir($uploadPath, 0755, true);
-            }
+            $uploadPath = GraceStorage::ensureDir('evidence-photo/photos');
 
             foreach ($dataphoto as $image) {
                 if (preg_match('/^data:image\/(\w+);base64,/', $image, $type)) {

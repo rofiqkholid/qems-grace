@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
 use App\Models\UserMenuPermission;
 use App\Models\Menu;
+use App\Support\GraceStorage;
 
 class MasterController extends Controller
 {
@@ -1635,11 +1636,11 @@ class MasterController extends Controller
         if ($request->hasFile('avatar')) {
             $file = $request->file('avatar');
             $filename = time() . '_' . $file->getClientOriginalName();
-            $file->move(public_path('image'), $filename);
+            $file->move(GraceStorage::ensureDir('image'), $filename);
             
             // Delete old avatar if exists and not blank
-            if ($user->avatar && $user->avatar !== 'blank.png' && file_exists(public_path('image/' . $user->avatar))) {
-                @unlink(public_path('image/' . $user->avatar));
+            if ($user->avatar && $user->avatar !== 'blank.png') {
+                GraceStorage::delete('image/' . $user->avatar);
             }
             
             $data['avatar'] = $filename;
@@ -1730,7 +1731,7 @@ class MasterController extends Controller
         if ($request->hasFile('avatar')) {
             $file = $request->file('avatar');
             $filename = time() . '_' . $file->getClientOriginalName();
-            $file->move(public_path('image'), $filename);
+            $file->move(GraceStorage::ensureDir('image'), $filename);
             $data['avatar'] = $filename;
         }
 

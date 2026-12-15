@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Carbon\Carbon;
 use App\Models\UserMenuPermission;
+use App\Support\GraceStorage;
 
 class KPICompanyController extends Controller
 {
@@ -402,8 +403,8 @@ class KPICompanyController extends Controller
                 $fields = ['problem_image', 'root_cause_image', 'temporary_action_image', 'permanent_action_image', 'evidence'];
                 foreach ($problems as $problem) {
                     foreach ($fields as $field) {
-                        if (isset($problem->$field) && file_exists(public_path($problem->$field))) {
-                            @unlink(public_path($problem->$field));
+                        if (!empty($problem->$field)) {
+                            GraceStorage::delete($problem->$field);
                         }
                     }
                 }
@@ -760,10 +761,7 @@ class KPICompanyController extends Controller
             if (!empty($evidences)) {
                 foreach ($evidences as $filePath) {
                     if (!empty($filePath)) {
-                        $fullPath = public_path($filePath);
-                        if (file_exists($fullPath)) {
-                            @unlink($fullPath);
-                        }
+                        GraceStorage::delete($filePath);
                     }
                 }
             }
@@ -812,15 +810,12 @@ class KPICompanyController extends Controller
 
             // Delete old file if replacing for same month
             if (isset($evidences[$month]) && !empty($evidences[$month])) {
-                $oldPath = public_path($evidences[$month]);
-                if (file_exists($oldPath)) {
-                    @unlink($oldPath);
-                }
+                GraceStorage::delete($evidences[$month]);
             }
 
             $file = $request->file('evidence');
             $fileName = time() . '_' . $month . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
-            $file->move(public_path('kpi/activity-plans'), $fileName);
+            $file->move(GraceStorage::ensureDir('kpi/activity-plans'), $fileName);
             $filePath = 'kpi/activity-plans/' . $fileName;
 
             $evidences[$month] = $filePath;
@@ -1243,7 +1238,7 @@ class KPICompanyController extends Controller
                     if ($request->hasFile($field)) {
                         $file = $request->file($field);
                         $fileName = $field . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
-                        $file->move(public_path('uploads/kpi/problems'), $fileName);
+                        $file->move(GraceStorage::ensureDir('uploads/kpi/problems'), $fileName);
                         $uploadedFiles[$field] = 'uploads/kpi/problems/' . $fileName;
                     }
                 }
@@ -1276,8 +1271,8 @@ class KPICompanyController extends Controller
                         $problemData[$field] = $uploadedFiles[$field];
                     } elseif ($request->input('delete_' . $field) == '1') {
                         $problemData[$field] = null;
-                        if ($existing && isset($existing->$field) && file_exists(public_path($existing->$field))) {
-                            @unlink(public_path($existing->$field));
+                        if ($existing && !empty($existing->$field)) {
+                            GraceStorage::delete($existing->$field);
                         }
                     } elseif ($existing && isset($existing->$field)) {
                         $problemData[$field] = $existing->$field;
@@ -1301,8 +1296,8 @@ class KPICompanyController extends Controller
                 if ($problem) {
                     $fields = ['problem_image', 'root_cause_image', 'temporary_action_image', 'permanent_action_image', 'evidence'];
                     foreach ($fields as $field) {
-                        if (isset($problem->$field) && file_exists(public_path($problem->$field))) {
-                            @unlink(public_path($problem->$field));
+                        if (!empty($problem->$field)) {
+                            GraceStorage::delete($problem->$field);
                         }
                     }
                     DB::table('KPICompanyActivityProblem')
@@ -1370,8 +1365,8 @@ class KPICompanyController extends Controller
             if ($problem) {
                 $fields = ['problem_image', 'root_cause_image', 'temporary_action_image', 'permanent_action_image', 'evidence'];
                 foreach ($fields as $field) {
-                    if (isset($problem->$field) && file_exists(public_path($problem->$field))) {
-                        @unlink(public_path($problem->$field));
+                    if (!empty($problem->$field)) {
+                        GraceStorage::delete($problem->$field);
                     }
                 }
                 DB::table('KPICompanyActivityProblem')

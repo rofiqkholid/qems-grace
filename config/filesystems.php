@@ -15,6 +15,8 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    'grace_storage_path' => env('GRACE_STORAGE_PATH') ?: public_path(),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

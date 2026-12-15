@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use App\Support\GraceStorage;
 
 class ExternalAuditController extends Controller
 {
@@ -251,10 +252,7 @@ class ExternalAuditController extends Controller
         foreach ($fileColumns as $col) {
             if (!empty($audit->$col)) {
                 foreach (explode(',', $audit->$col) as $path) {
-                    $fullPath = public_path(trim($path));
-                    if (File::exists($fullPath) && is_file($fullPath)) {
-                        @unlink($fullPath);
-                    }
+                    GraceStorage::delete(trim($path));
                 }
             }
         }
@@ -394,10 +392,7 @@ class ExternalAuditController extends Controller
             return null;
         }
 
-        $destination = public_path('evidence-photo');
-        if (!File::exists($destination)) {
-            File::makeDirectory($destination, 0755, true);
-        }
+        $destination = GraceStorage::ensureDir('evidence-photo');
 
         $files = $request->file($inputName);
         if (!is_array($files)) {

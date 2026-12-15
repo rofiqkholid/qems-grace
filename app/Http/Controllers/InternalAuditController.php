@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Carbon\Carbon;
 use App\Models\UserMenuPermission;
+use App\Support\GraceStorage;
 
 class InternalAuditController extends Controller
 {
@@ -817,10 +818,7 @@ class InternalAuditController extends Controller
                      $dbPaths = array_filter(array_map('trim', explode(',', $existingAction->$col)));
                      foreach ($dbPaths as $dbPath) {
                          if (!in_array($dbPath, $retainedPaths)) {
-                             $filePath = public_path($dbPath);
-                             if (file_exists($filePath) && is_file($filePath)) {
-                                 @unlink($filePath);
-                             }
+                             GraceStorage::delete($dbPath);
                          }
                      }
                  }
@@ -835,7 +833,7 @@ class InternalAuditController extends Controller
                      foreach ($files as $file) {
                          if ($file && $file->isValid()) {
                              $fileName = $info['prefix'] . uniqid() . '.' . $file->getClientOriginalExtension();
-                             $file->move(public_path('evidence-photo'), $fileName);
+                             $file->move(GraceStorage::ensureDir('evidence-photo'), $fileName);
                              $uploadedPaths[] = 'evidence-photo/' . $fileName;
                          }
                      }
@@ -1545,13 +1543,9 @@ class InternalAuditController extends Controller
                         if (in_array($type, ['jpg', 'jpeg', 'gif', 'png'])) {
                             $imageData = base64_decode($imageData);
                             $fileName = 'finding_' . uniqid() . '.' . $type;
-                            $publicPath = public_path('uploads/cs_audit/' . $fileName);
+                            $uploadDir = GraceStorage::ensureDir('uploads/cs_audit');
                             
-                            if (!file_exists(public_path('uploads/cs_audit'))) {
-                                mkdir(public_path('uploads/cs_audit'), 0777, true);
-                            }
-                            
-                            file_put_contents($publicPath, $imageData);
+                            file_put_contents($uploadDir . '/' . $fileName, $imageData);
                             $photoPath = 'uploads/cs_audit/' . $fileName;
                         }
                     } elseif (is_string($imageData) && strpos($imageData, 'uploads/cs_audit') !== false) {
@@ -2365,10 +2359,7 @@ class InternalAuditController extends Controller
                     ];
                     foreach ($actionPaths as $path) {
                         if (!empty($path)) {
-                            $filePath = public_path(trim($path));
-                            if (file_exists($filePath) && is_file($filePath)) {
-                                @unlink($filePath);
-                            }
+                            GraceStorage::delete(trim($path));
                         }
                     }
                 }
@@ -2377,10 +2368,7 @@ class InternalAuditController extends Controller
                 if (!empty($car->finding_file_path)) {
                     $paths = explode(',', $car->finding_file_path);
                     foreach ($paths as $path) {
-                        $filePath = public_path(trim($path));
-                        if (file_exists($filePath) && is_file($filePath)) {
-                            @unlink($filePath);
-                        }
+                        GraceStorage::delete(trim($path));
                     }
                 }
 
@@ -2389,10 +2377,7 @@ class InternalAuditController extends Controller
                 if ($detail && !empty($detail->finding_photo_path)) {
                     $paths = explode(',', $detail->finding_photo_path);
                     foreach ($paths as $path) {
-                        $filePath = public_path(trim($path));
-                        if (file_exists($filePath) && is_file($filePath)) {
-                            @unlink($filePath);
-                        }
+                        GraceStorage::delete(trim($path));
                     }
                 }
 
@@ -2453,7 +2438,7 @@ class InternalAuditController extends Controller
             if ($request->hasFile('evidence_file')) {
                 $file = $request->file('evidence_file');
                 $fileName = 'evidence_' . uniqid() . '.' . $file->getClientOriginalExtension();
-                $file->move(public_path('uploads/cs_audit'), $fileName);
+                $file->move(GraceStorage::ensureDir('uploads/cs_audit'), $fileName);
                 $updateData['finding_file_path'] = 'uploads/cs_audit/' . $fileName;
             }
 
@@ -2892,14 +2877,11 @@ class InternalAuditController extends Controller
             if ($request->hasFile('photo')) {
                 // Delete old file if exists
                 if ($detail && !empty($detail->finding_photo_path)) {
-                    $oldFilePath = public_path(trim($detail->finding_photo_path));
-                    if (file_exists($oldFilePath) && is_file($oldFilePath)) {
-                        @unlink($oldFilePath);
-                    }
+                    GraceStorage::delete(trim($detail->finding_photo_path));
                 }
                 $file = $request->file('photo');
                 $fileName = 'finding_' . uniqid() . '.' . $file->getClientOriginalExtension();
-                $file->move(public_path('uploads/cs_audit'), $fileName);
+                $file->move(GraceStorage::ensureDir('uploads/cs_audit'), $fileName);
                 $photoPath = 'uploads/cs_audit/' . $fileName;
             }
 
@@ -2963,7 +2945,7 @@ class InternalAuditController extends Controller
                 foreach ($files as $file) {
                     if ($file) {
                         $fileName = 'finding_car_' . uniqid() . '.' . $file->getClientOriginalExtension();
-                        $file->move(public_path('findings-photo'), $fileName);
+                        $file->move(GraceStorage::ensureDir('findings-photo'), $fileName);
                         $paths[] = 'findings-photo/' . $fileName;
                     }
                 }
@@ -2979,10 +2961,7 @@ class InternalAuditController extends Controller
                     $newCarPaths = array_filter(array_map('trim', explode(',', $findingPhotoPath)));
                     $deletedCarPaths = array_diff($oldCarPaths, $newCarPaths);
                     foreach ($deletedCarPaths as $delPath) {
-                        $filePath = public_path(trim($delPath));
-                        if (file_exists($filePath) && is_file($filePath)) {
-                            @unlink($filePath);
-                        }
+                        GraceStorage::delete(trim($delPath));
                     }
                 }
 
@@ -3093,10 +3072,7 @@ class InternalAuditController extends Controller
                     ];
                     foreach ($actionPaths as $path) {
                         if (!empty($path)) {
-                            $filePath = public_path(trim($path));
-                            if (file_exists($filePath) && is_file($filePath)) {
-                                @unlink($filePath);
-                            }
+                            GraceStorage::delete(trim($path));
                         }
                     }
                 }
@@ -3106,10 +3082,7 @@ class InternalAuditController extends Controller
                     if (!empty($car->finding_file_path)) {
                         $paths = explode(',', $car->finding_file_path);
                         foreach ($paths as $path) {
-                            $filePath = public_path(trim($path));
-                            if (file_exists($filePath) && is_file($filePath)) {
-                                @unlink($filePath);
-                            }
+                            GraceStorage::delete(trim($path));
                         }
                     }
                 }
@@ -3119,10 +3092,7 @@ class InternalAuditController extends Controller
                     if (!empty($detail->finding_photo_path)) {
                         $paths = explode(',', $detail->finding_photo_path);
                         foreach ($paths as $path) {
-                            $filePath = public_path(trim($path));
-                            if (file_exists($filePath) && is_file($filePath)) {
-                                @unlink($filePath);
-                            }
+                            GraceStorage::delete(trim($path));
                         }
                     }
                 }

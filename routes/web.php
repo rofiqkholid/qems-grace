@@ -13,6 +13,7 @@ use App\Http\Controllers\AgentChatController;
 use App\Http\Controllers\KPICompanyController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\IntroducingController;
+use App\Http\Controllers\GraceFileController;
 use Illuminate\Support\Facades\DB;
 
 /*
@@ -316,3 +317,12 @@ Route::middleware(['auth'])->group(function () {
         return response()->view('errors.404', [], 404);
     });
 });
+
+// Serve uploaded photos and documents from GRACE_STORAGE_PATH
+Route::get('/findings-photo/{path}', [GraceFileController::class, 'serve'])->defaults('folder', 'findings-photo')->where('path', '.*');
+Route::get('/evidence-photo/{path}', [GraceFileController::class, 'serve'])->defaults('folder', 'evidence-photo')->where('path', '.*');
+Route::get('/verif-photo/{path}', [GraceFileController::class, 'serve'])->defaults('folder', 'verif-photo')->where('path', '.*');
+Route::get('/uploads/cs_audit/{path}', [GraceFileController::class, 'serve'])->defaults('folder', 'uploads/cs_audit')->where('path', '.*');
+Route::get('/uploads/kpi/problems/{path}', [GraceFileController::class, 'serve'])->defaults('folder', 'uploads/kpi/problems')->where('path', '.*');
+Route::get('/kpi/activity-plans/{path}', [GraceFileController::class, 'serve'])->defaults('folder', 'kpi/activity-plans')->where('path', '.*');
+Route::get('/image/{path}', [GraceFileController::class, 'serve'])->defaults('folder', 'image')->where('path', '.*');
