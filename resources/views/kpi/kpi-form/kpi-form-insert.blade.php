@@ -672,8 +672,12 @@
             
             function parseLocalNumber(valStr) {
                 if (!valStr) return 0;
-                let clean = valStr.replace(/\./g, '');
-                clean = clean.replace(/,/g, '.');
+                let clean = String(valStr).trim();
+                if (clean.includes(',')) {
+                    clean = clean.replace(/\./g, '').replace(/,/g, '.');
+                } else if ((clean.match(/\./g) || []).length > 1) {
+                    clean = clean.replace(/\./g, '');
+                }
                 return parseFloat(clean) || 0;
             }
             

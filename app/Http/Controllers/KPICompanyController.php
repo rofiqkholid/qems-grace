@@ -1926,7 +1926,7 @@ class KPICompanyController extends Controller
                     $unitChar = (strpos($actual, '%') === false && strtolower(trim($item->unit)) == '%') ? '%' : '';
                     $htmlVal = '<span class="inline-block font-medium text-xs rounded-md px-2.5 py-1 ' . $badgeClass . '">' . e($actual) . $unitChar . '</span>';
                 } elseif ($isPastMonth) {
-                    $htmlVal = '<span class="inline-flex items-center gap-1.5 font-medium text-xs rounded-md px-2.5 py-1 bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap" title="KPI Overtime"><i class="fa-regular fa-calendar-xmark text-[11px]"></i>Overtime</span>';
+                    $htmlVal = '<span class="inline-flex items-center gap-1.5 font-medium text-xs rounded-md px-2.5 py-1 bg-red-50 text-red-700 border border-red-200 whitespace-nowrap" title="KPI Overdue"><i class="fa-regular fa-calendar-xmark text-[11px]"></i>Overdue</span>';
                 } else {
                     $htmlVal = '';
                 }
