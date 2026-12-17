@@ -34,12 +34,14 @@
                     <!-- Spacer -->
                     <div class="flex-1"></div>
 
-                    <!-- Create Button -->
+                    <!-- Create Button (QMS / ICT only) -->
+                    @if ($canEditFinding ?? false)
                     <a href="{{ route('external_audit.create') }}"
                         class="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-sm font-medium transition-colors">
                         <i class="fa-solid fa-plus text-sm"></i>
                         Create
                     </a>
+                    @endif
                 </div>
             </div>
 

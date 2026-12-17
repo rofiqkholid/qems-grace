@@ -29,6 +29,17 @@
             </div>
         </div>
 
+        @php
+            $canEditFinding = $canEditFinding ?? false;
+            $canEditActionPlan = $canEditActionPlan ?? false;
+            $findingInputClass = $canEditFinding
+                ? 'text-slate-700 bg-white focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+                : 'text-slate-500 bg-slate-100 cursor-not-allowed select-none';
+            $actionInputClass = $canEditActionPlan
+                ? 'text-slate-700 bg-white focus:ring-1 focus:ring-blue-500 focus:border-blue-500'
+                : 'text-slate-500 bg-slate-100 cursor-not-allowed select-none';
+        @endphp
+
         <form id="externalAuditForm" action="{{ isset($audit) ? route('external_audit.update', $audit->id) : route('external_audit.store') }}" method="POST" enctype="multipart/form-data">
             @csrf
             @if (isset($audit))
@@ -60,6 +71,7 @@
                                 id="findingCategory"
                                 label="Finding Category"
                                 hideLabel="true"
+                                :disabled="!$canEditFinding"
                                 updateEvent="update-finding-category"
                                 :initialOptions="[
                                     ['id' => 'OK', 'name' => 'OK'],
@@ -78,39 +90,39 @@
                         @endphp
                         <div class="flex flex-col gap-1 sm:gap-1.5 relative">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Report Date <span class="text-red-500">*</span></label>
-                            <input type="hidden" id="report_date" name="report_date" value="{{ $reportDateVal }}">
-                            <input type="date" id="report_date_picker" value="{{ $reportDateVal }}" class="sr-only">
-                            <input type="text" id="report_date_display" value="{{ $reportDateDisplay }}" readonly
-                                onclick="const p = document.getElementById('report_date_picker'); p.showPicker ? p.showPicker() : p.click();"
-                                class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white cursor-pointer">
+                            <input type="hidden" id="report_date" name="report_date" value="{{ $reportDateVal }}" @disabled(!$canEditFinding)>
+                            <input type="date" id="report_date_picker" value="{{ $reportDateVal }}" class="sr-only" @disabled(!$canEditFinding)>
+                            <input type="text" id="report_date_display" value="{{ $reportDateDisplay }}" readonly @disabled(!$canEditFinding)
+                                @if ($canEditFinding) onclick="const p = document.getElementById('report_date_picker'); p.showPicker ? p.showPicker() : p.click();" @endif
+                                class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none {{ $canEditFinding ? 'cursor-pointer' : '' }} {{ $findingInputClass }}">
                         </div>
 
                         <!-- Auditor -->
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Auditor <span class="text-red-500">*</span></label>
-                            <input type="text" name="auditor" value="{{ old('auditor', $audit->auditor ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="Auditor Eksternal (SGS / TUV)">
+                            <input type="text" name="auditor" value="{{ old('auditor', $audit->auditor ?? '') }}" @disabled(!$canEditFinding) class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none {{ $findingInputClass }}" placeholder="Auditor Eksternal (SGS / TUV)">
                         </div>
 
                         <!-- Due Date -->
                         <div class="flex flex-col gap-1 sm:gap-1.5 relative">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Due Date <span class="text-red-500">*</span></label>
-                            <input type="hidden" id="due_date" name="due_date" value="{{ $dueDateVal }}">
-                            <input type="date" id="due_date_picker" value="{{ $dueDateVal }}" class="sr-only">
-                            <input type="text" id="due_date_display" value="{{ $dueDateDisplay }}" readonly
-                                onclick="const p = document.getElementById('due_date_picker'); p.showPicker ? p.showPicker() : p.click();"
-                                class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white cursor-pointer">
+                            <input type="hidden" id="due_date" name="due_date" value="{{ $dueDateVal }}" @disabled(!$canEditFinding)>
+                            <input type="date" id="due_date_picker" value="{{ $dueDateVal }}" class="sr-only" @disabled(!$canEditFinding)>
+                            <input type="text" id="due_date_display" value="{{ $dueDateDisplay }}" readonly @disabled(!$canEditFinding)
+                                @if ($canEditFinding) onclick="const p = document.getElementById('due_date_picker'); p.showPicker ? p.showPicker() : p.click();" @endif
+                                class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none {{ $canEditFinding ? 'cursor-pointer' : '' }} {{ $findingInputClass }}">
                         </div>
 
                         <!-- External -->
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">External <span class="text-red-500">*</span></label>
-                            <input type="text" name="audit_source" value="{{ old('audit_source', $audit->audit_source ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="External Audit">
+                            <input type="text" name="audit_source" value="{{ old('audit_source', $audit->audit_source ?? '') }}" @disabled(!$canEditFinding) class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none {{ $findingInputClass }}" placeholder="External Audit">
                         </div>
 
                         <!-- Department Auditee -->
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Department Auditee</label>
-                            <input type="text" name="department_auditee" value="{{ old('department_auditee', $audit->department_auditee ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="e.g. Production / QA">
+                            <input type="text" name="department_auditee" value="{{ old('department_auditee', $audit->department_auditee ?? '') }}" @disabled(!$canEditFinding) class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none {{ $findingInputClass }}" placeholder="e.g. Production / QA">
                         </div>
                     </div>
                 </div>
@@ -121,12 +133,12 @@
                         <!-- Requirement No -->
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Requirement No.</label>
-                            <input type="text" name="requirement_no" value="{{ old('requirement_no', $audit->requirement_no ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="e.g. 8.5.1">
+                            <input type="text" name="requirement_no" value="{{ old('requirement_no', $audit->requirement_no ?? '') }}" @disabled(!$canEditFinding) class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none {{ $findingInputClass }}" placeholder="e.g. 8.5.1">
                         </div>
                         <!-- Clause Title -->
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Clause Title</label>
-                            <input type="text" name="clause_title" value="{{ old('clause_title', $audit->clause_title ?? '') }}" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white" placeholder="e.g. Control of production and service provision">
+                            <input type="text" name="clause_title" value="{{ old('clause_title', $audit->clause_title ?? '') }}" @disabled(!$canEditFinding) class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none {{ $findingInputClass }}" placeholder="e.g. Control of production and service provision">
                         </div>
                         <!-- Auditee -->
                         @php
@@ -139,6 +151,7 @@
                                 id="auditee"
                                 label="Auditee"
                                 hideLabel="true"
+                                :disabled="!$canEditFinding"
                                 apiUrl="{{ route('internal_audit.get_users') }}"
                                 updateEvent="update-auditee"
                                 :initialOptions="!empty($selectedAuditee) ? [['id' => $selectedAuditee, 'name' => $selectedAuditee]] : []" />
@@ -146,7 +159,7 @@
                         <!-- Check Item -->
                         <div class="flex flex-col gap-1 sm:gap-1.5 col-span-2 sm:col-span-3">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Check Item</label>
-                            <textarea name="check_item" rows="2" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white resize-y" placeholder="Verifikasi kelengkapan dokumen kerja standar operasional dan kepatuhan monitoring di area produksi">{{ old('check_item', $audit->check_item ?? '') }}</textarea>
+                            <textarea name="check_item" rows="2" @disabled(!$canEditFinding) class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none resize-y {{ $findingInputClass }}" placeholder="Verifikasi kelengkapan dokumen kerja standar operasional dan kepatuhan monitoring di area produksi">{{ old('check_item', $audit->check_item ?? '') }}</textarea>
                         </div>
                     </div>
                 </div>
@@ -157,12 +170,12 @@
                         <!-- Clause Description -->
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Clause Description / Klausul</label>
-                            <textarea name="clause_text" rows="4" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white resize-y leading-relaxed" placeholder="The organization shall implement production and service provision under controlled conditions including documented information that defines characteristics of products and activities to be performed.">{{ old('clause_text', $audit->clause_text ?? '') }}</textarea>
+                            <textarea name="clause_text" rows="4" @disabled(!$canEditFinding) class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none resize-y leading-relaxed {{ $findingInputClass }}" placeholder="The organization shall implement production and service provision under controlled conditions including documented information that defines characteristics of products and activities to be performed.">{{ old('clause_text', $audit->clause_text ?? '') }}</textarea>
                         </div>
                         <!-- Finding Evidence Details -->
                         <div class="flex flex-col gap-1 sm:gap-1.5">
                             <label class="text-slate-600 font-semibold text-[11px] sm:text-xs tracking-wider">Finding Evidence Details</label>
-                            <textarea name="finding" rows="4" class="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs sm:text-sm outline-none text-slate-700 bg-white resize-y leading-relaxed" placeholder="Ditemukan beberapa lembar instruksi kerja (IK) belum di-update ke revisi terbaru pada stasiun kerja Line 2.">{{ old('finding', $audit->finding ?? '') }}</textarea>
+                            <textarea name="finding" rows="4" @disabled(!$canEditFinding) class="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs sm:text-sm outline-none resize-y leading-relaxed {{ $findingInputClass }}" placeholder="Ditemukan beberapa lembar instruksi kerja (IK) belum di-update ke revisi terbaru pada stasiun kerja Line 2.">{{ old('finding', $audit->finding ?? '') }}</textarea>
                         </div>
                     </div>
                 </div>
@@ -180,23 +193,23 @@
                         <div class="flex flex-col gap-4">
                             <div class="flex flex-col gap-1.5">
                                 <label class="text-slate-700 font-semibold text-xs tracking-wider">Why 1 <span class="text-red-500">*</span></label>
-                                <textarea name="why_one" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none text-slate-700 resize-none overflow-hidden" placeholder="Enter Why 1...">{{ old('why_one', $audit->why_one ?? '') }}</textarea>
+                                <textarea name="why_one" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm outline-none resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Enter Why 1...">{{ old('why_one', $audit->why_one ?? '') }}</textarea>
                             </div>
                             <div class="flex flex-col gap-1.5">
                                 <label class="text-slate-700 font-semibold text-xs tracking-wider">Why 2 <span class="text-red-500">*</span></label>
-                                <textarea name="why_two" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none text-slate-700 resize-none overflow-hidden" placeholder="Enter Why 2...">{{ old('why_two', $audit->why_two ?? '') }}</textarea>
+                                <textarea name="why_two" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm outline-none resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Enter Why 2...">{{ old('why_two', $audit->why_two ?? '') }}</textarea>
                             </div>
                             <div class="flex flex-col gap-1.5">
                                 <label class="text-slate-700 font-semibold text-xs tracking-wider">Why 3 <span class="text-red-500">*</span></label>
-                                <textarea name="why_three" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none text-slate-700 resize-none overflow-hidden" placeholder="Enter Why 3...">{{ old('why_three', $audit->why_three ?? '') }}</textarea>
+                                <textarea name="why_three" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm outline-none resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Enter Why 3...">{{ old('why_three', $audit->why_three ?? '') }}</textarea>
                             </div>
                             <div class="flex flex-col gap-1.5">
                                 <label class="text-slate-700 font-semibold text-xs tracking-wider">Why 4</label>
-                                <textarea name="why_four" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none text-slate-700 resize-none overflow-hidden" placeholder="Enter Why 4 (Optional)...">{{ old('why_four', $audit->why_four ?? '') }}</textarea>
+                                <textarea name="why_four" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm outline-none resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Enter Why 4 (Optional)...">{{ old('why_four', $audit->why_four ?? '') }}</textarea>
                             </div>
                             <div class="flex flex-col gap-1.5">
                                 <label class="text-slate-700 font-semibold text-xs tracking-wider">Why 5</label>
-                                <textarea name="why_five" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none text-slate-700 resize-none overflow-hidden" placeholder="Enter Why 5 (Optional)...">{{ old('why_five', $audit->why_five ?? '') }}</textarea>
+                                <textarea name="why_five" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm outline-none resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Enter Why 5 (Optional)...">{{ old('why_five', $audit->why_five ?? '') }}</textarea>
                             </div>
                         </div>
 
@@ -209,15 +222,15 @@
                                 </div>
                                 <div class="flex items-start gap-2 w-full">
                                     <div class="flex flex-col gap-1.5 w-full">
-                                        <textarea name="root_cause" rows="5" style="min-height: 120px;" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none text-slate-700 resize-none overflow-hidden" placeholder="Enter Root Cause...">{{ old('root_cause', $audit->root_cause ?? '') }}</textarea>
+                                        <textarea name="root_cause" rows="5" style="min-height: 120px;" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm outline-none resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Enter Root Cause...">{{ old('root_cause', $audit->root_cause ?? '') }}</textarea>
                                     </div>
                                 </div>
 
                                 <div class="flex items-center justify-between mt-1">
                                     <div id="root_cause_preview" class="flex flex-wrap gap-2 items-center"></div>
                                     <div class="shrink-0">
-                                        <input type="file" id="root_cause_file" name="root_cause_photo[]" multiple accept="image/*,application/pdf" class="hidden">
-                                        <button type="button" onclick="document.getElementById('root_cause_file').click()" class="inline-flex items-center gap-1.5 px-3 py-1.5 border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-600 rounded-lg text-xs font-semibold transition-all" title="Take / Upload Photo or PDF">
+                                        <input type="file" id="root_cause_file" name="root_cause_photo[]" multiple accept="image/*,application/pdf" class="hidden" @disabled(!$canEditActionPlan)>
+                                        <button type="button" @disabled(!$canEditActionPlan) @if ($canEditActionPlan) onclick="document.getElementById('root_cause_file').click()" @endif class="inline-flex items-center gap-1.5 px-3 py-1.5 border border-dashed border-blue-300 bg-blue-50/50 text-blue-600 rounded-lg text-xs font-semibold transition-all {{ $canEditActionPlan ? 'hover:bg-blue-50 cursor-pointer' : 'opacity-50 cursor-not-allowed' }}" title="Take / Upload Photo or PDF">
                                             <i class="fas fa-camera text-xs"></i> Upload File
                                         </button>
                                     </div>
@@ -227,7 +240,7 @@
                             <!-- Analyzed by -->
                             <div class="flex flex-col gap-1.5">
                                 <label class="text-slate-700 font-semibold text-xs tracking-wider">Analyzed by Auditee Superior <span class="text-red-500">*</span></label>
-                                <input type="text" name="analyzed_by" value="{{ old('analyzed_by', $audit->analyzed_by ?? '') }}" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none text-slate-700" placeholder="Auditee Superior">
+                                <input type="text" name="analyzed_by" value="{{ old('analyzed_by', $audit->analyzed_by ?? '') }}" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg text-sm outline-none {{ $actionInputClass }}" placeholder="Auditee Superior">
                             </div>
                         </div>
                     </div>
@@ -256,10 +269,10 @@
                             <!-- Corrective Row 1 -->
                             <div class="flex flex-col gap-1 w-full">
                                 <div class="flex items-center gap-2">
-                                    <textarea name="corrective_action_one" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm resize-none overflow-hidden text-slate-700" placeholder="Corrective Action 1...">{{ old('corrective_action_one', $audit->corrective_action_one ?? '') }}</textarea>
+                                    <textarea name="corrective_action_one" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg outline-none text-sm resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Corrective Action 1...">{{ old('corrective_action_one', $audit->corrective_action_one ?? '') }}</textarea>
                                     <div class="shrink-0">
-                                        <input type="file" id="corr_one_file" name="corrective_path_one" accept="image/*,application/pdf" class="hidden">
-                                        <button type="button" onclick="document.getElementById('corr_one_file').click()" class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center transition-all relative" title="Take / Upload Photo or PDF">
+                                        <input type="file" id="corr_one_file" name="corrective_path_one" accept="image/*,application/pdf" class="hidden" @disabled(!$canEditActionPlan)>
+                                        <button type="button" @disabled(!$canEditActionPlan) @if ($canEditActionPlan) onclick="document.getElementById('corr_one_file').click()" @endif class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 text-blue-600 rounded-lg flex items-center justify-center transition-all relative {{ $canEditActionPlan ? 'hover:bg-blue-50 cursor-pointer' : 'opacity-50 cursor-not-allowed' }}" title="Take / Upload Photo or PDF">
                                             <i class="fas fa-camera text-xs"></i>
                                             <span class="text-red-500 absolute -top-2 -right-2 text-[10px] font-bold">*</span>
                                         </button>
@@ -270,10 +283,10 @@
                             <!-- Preventive Row 1 -->
                             <div class="flex flex-col gap-1 w-full">
                                 <div class="flex items-center gap-2">
-                                    <textarea name="preventive_action_one" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm resize-none overflow-hidden text-slate-700" placeholder="Preventive Action 1...">{{ old('preventive_action_one', $audit->preventive_action_one ?? '') }}</textarea>
+                                    <textarea name="preventive_action_one" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg outline-none text-sm resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Preventive Action 1...">{{ old('preventive_action_one', $audit->preventive_action_one ?? '') }}</textarea>
                                     <div class="shrink-0">
-                                        <input type="file" id="prev_one_file" name="preventive_path_one" accept="image/*,application/pdf" class="hidden">
-                                        <button type="button" onclick="document.getElementById('prev_one_file').click()" class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center transition-all relative" title="Take / Upload Photo or PDF">
+                                        <input type="file" id="prev_one_file" name="preventive_path_one" accept="image/*,application/pdf" class="hidden" @disabled(!$canEditActionPlan)>
+                                        <button type="button" @disabled(!$canEditActionPlan) @if ($canEditActionPlan) onclick="document.getElementById('prev_one_file').click()" @endif class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 text-blue-600 rounded-lg flex items-center justify-center transition-all relative {{ $canEditActionPlan ? 'hover:bg-blue-50 cursor-pointer' : 'opacity-50 cursor-not-allowed' }}" title="Take / Upload Photo or PDF">
                                             <i class="fas fa-camera text-xs"></i>
                                             <span class="text-red-500 absolute -top-2 -right-2 text-[10px] font-bold">*</span>
                                         </button>
@@ -287,10 +300,10 @@
                             <!-- Corrective Row 2 -->
                             <div class="flex flex-col gap-1 w-full">
                                 <div class="flex items-center gap-2">
-                                    <textarea name="corrective_action_two" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm resize-none overflow-hidden text-slate-700" placeholder="Corrective Action 2...">{{ old('corrective_action_two', $audit->corrective_action_two ?? '') }}</textarea>
+                                    <textarea name="corrective_action_two" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg outline-none text-sm resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Corrective Action 2...">{{ old('corrective_action_two', $audit->corrective_action_two ?? '') }}</textarea>
                                     <div class="shrink-0">
-                                        <input type="file" id="corr_two_file" name="corrective_path_two" accept="image/*,application/pdf" class="hidden">
-                                        <button type="button" onclick="document.getElementById('corr_two_file').click()" class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center transition-all" title="Take / Upload Photo or PDF">
+                                        <input type="file" id="corr_two_file" name="corrective_path_two" accept="image/*,application/pdf" class="hidden" @disabled(!$canEditActionPlan)>
+                                        <button type="button" @disabled(!$canEditActionPlan) @if ($canEditActionPlan) onclick="document.getElementById('corr_two_file').click()" @endif class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 text-blue-600 rounded-lg flex items-center justify-center transition-all {{ $canEditActionPlan ? 'hover:bg-blue-50 cursor-pointer' : 'opacity-50 cursor-not-allowed' }}" title="Take / Upload Photo or PDF">
                                             <i class="fas fa-camera text-xs"></i>
                                         </button>
                                     </div>
@@ -300,10 +313,10 @@
                             <!-- Preventive Row 2 -->
                             <div class="flex flex-col gap-1 w-full">
                                 <div class="flex items-center gap-2">
-                                    <textarea name="preventive_action_two" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm resize-none overflow-hidden text-slate-700" placeholder="Preventive Action 2...">{{ old('preventive_action_two', $audit->preventive_action_two ?? '') }}</textarea>
+                                    <textarea name="preventive_action_two" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg outline-none text-sm resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Preventive Action 2...">{{ old('preventive_action_two', $audit->preventive_action_two ?? '') }}</textarea>
                                     <div class="shrink-0">
-                                        <input type="file" id="prev_two_file" name="preventive_path_two" accept="image/*,application/pdf" class="hidden">
-                                        <button type="button" onclick="document.getElementById('prev_two_file').click()" class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center transition-all" title="Take / Upload Photo or PDF">
+                                        <input type="file" id="prev_two_file" name="preventive_path_two" accept="image/*,application/pdf" class="hidden" @disabled(!$canEditActionPlan)>
+                                        <button type="button" @disabled(!$canEditActionPlan) @if ($canEditActionPlan) onclick="document.getElementById('prev_two_file').click()" @endif class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 text-blue-600 rounded-lg flex items-center justify-center transition-all {{ $canEditActionPlan ? 'hover:bg-blue-50 cursor-pointer' : 'opacity-50 cursor-not-allowed' }}" title="Take / Upload Photo or PDF">
                                             <i class="fas fa-camera text-xs"></i>
                                         </button>
                                     </div>
@@ -316,10 +329,10 @@
                             <!-- Corrective Row 3 -->
                             <div class="flex flex-col gap-1 w-full">
                                 <div class="flex items-center gap-2">
-                                    <textarea name="corrective_action_three" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm resize-none overflow-hidden text-slate-700" placeholder="Corrective Action 3...">{{ old('corrective_action_three', $audit->corrective_action_three ?? '') }}</textarea>
+                                    <textarea name="corrective_action_three" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg outline-none text-sm resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Corrective Action 3...">{{ old('corrective_action_three', $audit->corrective_action_three ?? '') }}</textarea>
                                     <div class="shrink-0">
-                                        <input type="file" id="corr_three_file" name="corrective_path_three" accept="image/*,application/pdf" class="hidden">
-                                        <button type="button" onclick="document.getElementById('corr_three_file').click()" class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center transition-all" title="Take / Upload Photo or PDF">
+                                        <input type="file" id="corr_three_file" name="corrective_path_three" accept="image/*,application/pdf" class="hidden" @disabled(!$canEditActionPlan)>
+                                        <button type="button" @disabled(!$canEditActionPlan) @if ($canEditActionPlan) onclick="document.getElementById('corr_three_file').click()" @endif class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 text-blue-600 rounded-lg flex items-center justify-center transition-all {{ $canEditActionPlan ? 'hover:bg-blue-50 cursor-pointer' : 'opacity-50 cursor-not-allowed' }}" title="Take / Upload Photo or PDF">
                                             <i class="fas fa-camera text-xs"></i>
                                         </button>
                                     </div>
@@ -329,10 +342,10 @@
                             <!-- Preventive Row 3 -->
                             <div class="flex flex-col gap-1 w-full">
                                 <div class="flex items-center gap-2">
-                                    <textarea name="preventive_action_three" rows="1" class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 outline-none text-sm resize-none overflow-hidden text-slate-700" placeholder="Preventive Action 3...">{{ old('preventive_action_three', $audit->preventive_action_three ?? '') }}</textarea>
+                                    <textarea name="preventive_action_three" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2 border border-slate-200 rounded-lg outline-none text-sm resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Preventive Action 3...">{{ old('preventive_action_three', $audit->preventive_action_three ?? '') }}</textarea>
                                     <div class="shrink-0">
-                                        <input type="file" id="prev_three_file" name="preventive_path_three" accept="image/*,application/pdf" class="hidden">
-                                        <button type="button" onclick="document.getElementById('prev_three_file').click()" class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 hover:bg-blue-50 text-blue-600 rounded-lg flex items-center justify-center transition-all" title="Take / Upload Photo or PDF">
+                                        <input type="file" id="prev_three_file" name="preventive_path_three" accept="image/*,application/pdf" class="hidden" @disabled(!$canEditActionPlan)>
+                                        <button type="button" @disabled(!$canEditActionPlan) @if ($canEditActionPlan) onclick="document.getElementById('prev_three_file').click()" @endif class="w-10 h-10 border border-dashed border-blue-300 bg-blue-50/50 text-blue-600 rounded-lg flex items-center justify-center transition-all {{ $canEditActionPlan ? 'hover:bg-blue-50 cursor-pointer' : 'opacity-50 cursor-not-allowed' }}" title="Take / Upload Photo or PDF">
                                             <i class="fas fa-camera text-xs"></i>
                                         </button>
                                     </div>
@@ -348,19 +361,19 @@
                         <!-- Notes for A & B -->
                         <div class="flex flex-col gap-1.5 sm:col-span-2">
                             <label class="text-slate-700 font-semibold text-sm tracking-wider">Notes for A & B</label>
-                            <textarea name="notes" rows="1" class="w-full px-4 py-2.5 border border-slate-200 rounded-lg focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-sm outline-none text-slate-700 resize-none overflow-hidden" placeholder="Enter verification notes...">{{ old('notes', $audit->notes ?? '') }}</textarea>
+                            <textarea name="notes" rows="1" @disabled(!$canEditActionPlan) class="w-full px-4 py-2.5 border border-slate-200 rounded-lg text-sm outline-none resize-none overflow-hidden {{ $actionInputClass }}" placeholder="Enter verification notes...">{{ old('notes', $audit->notes ?? '') }}</textarea>
                         </div>
 
                         <!-- Auditee -->
                         <div class="flex flex-col gap-1.5 sm:col-span-1">
                             <label class="text-slate-700 font-semibold text-sm tracking-wider">Auditee</label>
-                            <input type="text" name="auditee_name" value="{{ old('auditee_name', $audit->auditee_name ?? '') }}" class="w-full px-4 py-[9px] border border-slate-200 rounded-lg bg-white text-slate-700 text-sm outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500" placeholder="Auditee">
+                            <input type="text" name="auditee_name" value="{{ old('auditee_name', $audit->auditee_name ?? '') }}" @disabled(!$canEditActionPlan) class="w-full px-4 py-[9px] border border-slate-200 rounded-lg text-sm outline-none {{ $actionInputClass }}" placeholder="Auditee">
                         </div>
 
                         <!-- Auditee Superior -->
                         <div class="flex flex-col gap-1.5 sm:col-span-1">
                             <label class="text-slate-700 font-semibold text-sm tracking-wider">Auditee Superior</label>
-                            <input type="text" name="auditee_superior_name" value="{{ old('auditee_superior_name', $audit->auditee_superior_name ?? '') }}" class="w-full px-4 py-[9px] border border-slate-200 rounded-lg bg-white text-slate-700 text-sm outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500" placeholder="Auditee Superior">
+                            <input type="text" name="auditee_superior_name" value="{{ old('auditee_superior_name', $audit->auditee_superior_name ?? '') }}" @disabled(!$canEditActionPlan) class="w-full px-4 py-[9px] border border-slate-200 rounded-lg text-sm outline-none {{ $actionInputClass }}" placeholder="Auditee Superior">
                         </div>
                     </div>
 
@@ -426,7 +439,7 @@
                 <div class="flex justify-end gap-3 border-t border-slate-100 pt-6">
                     <button type="submit" class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold transition-all text-sm flex items-center gap-2 cursor-pointer">
                         <i class="fa-solid fa-paper-plane text-xs"></i>
-                        <span>Submit Action Report</span>
+                        <span>{{ !$canEditActionPlan ? 'Save Finding Information' : 'Submit Action Report' }}</span>
                     </button>
                 </div>
             </div>

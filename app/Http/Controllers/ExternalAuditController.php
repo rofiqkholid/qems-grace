@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use App\Support\GraceStorage;
@@ -10,11 +11,40 @@ use App\Support\GraceStorage;
 class ExternalAuditController extends Controller
 {
     /**
+     * Resolve department-based section permissions for the authenticated user.
+     * ICT: full access, QMS: Finding Information only, Others: Action Plan & Analysis only.
+     */
+    private function resolveAccessFlags(): array
+    {
+        $user = Auth::user();
+        $isIct = NotificationController::isIctUser($user);
+
+        $dept = strtoupper($user->department ?? '');
+        if (empty($dept) && $user) {
+            $deptVal = DB::table('t100_user_dept')->where('id_user', $user->id)->value('department');
+            $dept = strtoupper($deptVal ?? '');
+        }
+
+        $isQms = str_contains($dept, 'QMS');
+
+        return [
+            'isIct' => $isIct,
+            'isQms' => $isQms,
+            'canEditFinding' => $isIct || $isQms,
+            'canEditActionPlan' => $isIct || !$isQms,
+        ];
+    }
+
+    /**
      * Display the External Audit list page.
      */
     public function index()
     {
-        return view('genba-biq-intr.external-audit.external-audit-list');
+        $flags = $this->resolveAccessFlags();
+
+        return view('genba-biq-intr.external-audit.external-audit-list', [
+            'canEditFinding' => $flags['canEditFinding'],
+        ]);
     }
 
     /**
@@ -137,12 +167,19 @@ class ExternalAuditController extends Controller
      */
     public function create()
     {
+        $flags = $this->resolveAccessFlags();
+        if (!$flags['canEditFinding']) {
+            return redirect()->route('external_audit')->with('error', 'Hanya departemen QMS atau ICT yang dapat membuat temuan External Audit.');
+        }
+
         $nextId = (DB::table('CsAuditExternal')->max('id') ?? 0) + 1;
         $generatedReqNumber = 'EXT-CAR-' . now()->format('Ymd') . '-' . str_pad($nextId, 3, '0', STR_PAD_LEFT);
 
         return view('genba-biq-intr.external-audit.external-audit', [
             'audit' => null,
             'generatedReqNumber' => $generatedReqNumber,
+            'canEditFinding' => $flags['canEditFinding'],
+            'canEditActionPlan' => $flags['canEditActionPlan'],
         ]);
     }
 
@@ -156,7 +193,13 @@ class ExternalAuditController extends Controller
             return redirect()->route('external_audit')->with('error', 'Data External Audit tidak ditemukan.');
         }
 
-        return view('genba-biq-intr.external-audit.external-audit', compact('audit'));
+        $flags = $this->resolveAccessFlags();
+
+        return view('genba-biq-intr.external-audit.external-audit', [
+            'audit' => $audit,
+            'canEditFinding' => $flags['canEditFinding'],
+            'canEditActionPlan' => $flags['canEditActionPlan'],
+        ]);
     }
 
     /**
@@ -164,20 +207,31 @@ class ExternalAuditController extends Controller
      */
     public function store(Request $request)
     {
-        $validated = $this->validateAuditRequest($request);
+        $flags = $this->resolveAccessFlags();
+        if (!$flags['canEditFinding']) {
+            if ($request->expectsJson()) {
+                return response()->json(['success' => false, 'message' => 'Hanya departemen QMS atau ICT yang dapat membuat temuan External Audit.'], 403);
+            }
+            return redirect()->route('external_audit')->with('error', 'Hanya departemen QMS atau ICT yang dapat membuat temuan External Audit.');
+        }
 
-        $uploadedPaths = $this->processAllUploads($request);
+        $validated = $this->validateAuditRequest($request, true, $flags['canEditActionPlan']);
+
         $now = now();
-
-        $id = DB::table('CsAuditExternal')->insertGetId(array_merge(
-            $this->mapAuditData($validated, $uploadedPaths),
+        $insertData = array_merge(
+            $this->mapFindingData($validated),
+            $flags['canEditActionPlan']
+                ? $this->mapActionPlanData($validated, $this->processAllUploads($request))
+                : [],
             [
                 'status' => 'submitted',
                 'prepared_at' => $now,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]
-        ));
+        );
+
+        $id = DB::table('CsAuditExternal')->insertGetId($insertData);
 
         $generatedReqNumber = 'EXT-CAR-' . $now->format('Ymd') . '-' . str_pad($id, 3, '0', STR_PAD_LEFT);
         DB::table('CsAuditExternal')->where('id', $id)->update([
@@ -205,15 +259,23 @@ class ExternalAuditController extends Controller
             return redirect()->route('external_audit')->with('error', 'Data External Audit tidak ditemukan.');
         }
 
-        $validated = $this->validateAuditRequest($request);
-        $uploadedPaths = $this->processAllUploads($request, $audit);
+        $flags = $this->resolveAccessFlags();
+        $validated = $this->validateAuditRequest($request, $flags['canEditFinding'], $flags['canEditActionPlan']);
+
+        $updateData = ['updated_at' => now()];
+
+        if ($flags['canEditFinding']) {
+            $updateData = array_merge($updateData, $this->mapFindingData($validated));
+        }
+
+        if ($flags['canEditActionPlan']) {
+            $uploadedPaths = $this->processAllUploads($request, $audit);
+            $updateData = array_merge($updateData, $this->mapActionPlanData($validated, $uploadedPaths));
+        }
 
         DB::table('CsAuditExternal')
             ->where('id', $id)
-            ->update(array_merge(
-                $this->mapAuditData($validated, $uploadedPaths),
-                ['updated_at' => now()]
-            ));
+            ->update($updateData);
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -266,53 +328,63 @@ class ExternalAuditController extends Controller
         return redirect()->route('external_audit')->with('success', 'Data External Audit berhasil dihapus.');
     }
 
-    private function validateAuditRequest(Request $request): array
+    private function validateAuditRequest(Request $request, bool $validateFinding = true, bool $validateActionPlan = true): array
     {
-        return $request->validate([
-            'req_number' => 'nullable|string|max:255',
-            'finding_category' => 'required|string|max:255',
-            'report_date' => 'required|date',
-            'auditor' => 'required|string|max:255',
-            'due_date' => 'required|date',
-            'audit_source' => 'required|string|max:255',
-            'department_auditee' => 'nullable|string|max:255',
+        $rules = [];
 
-            'requirement_no' => 'nullable|string|max:255',
-            'clause_title' => 'nullable|string|max:255',
-            'auditee' => 'nullable|string|max:255',
-            'check_item' => 'nullable|string',
+        if ($validateFinding) {
+            $rules = array_merge($rules, [
+                'req_number' => 'nullable|string|max:255',
+                'finding_category' => 'required|string|max:255',
+                'report_date' => 'required|date',
+                'auditor' => 'required|string|max:255',
+                'due_date' => 'required|date',
+                'audit_source' => 'required|string|max:255',
+                'department_auditee' => 'nullable|string|max:255',
 
-            'clause_text' => 'nullable|string',
-            'finding' => 'nullable|string',
+                'requirement_no' => 'nullable|string|max:255',
+                'clause_title' => 'nullable|string|max:255',
+                'auditee' => 'nullable|string|max:255',
+                'check_item' => 'nullable|string',
 
-            'why_one' => 'required|string',
-            'why_two' => 'required|string',
-            'why_three' => 'required|string',
-            'why_four' => 'nullable|string',
-            'why_five' => 'nullable|string',
-            'root_cause' => 'required|string',
-            'analyzed_by' => 'required|string|max:255',
+                'clause_text' => 'nullable|string',
+                'finding' => 'nullable|string',
+            ]);
+        }
 
-            'corrective_action_one' => 'required|string',
-            'corrective_action_two' => 'nullable|string',
-            'corrective_action_three' => 'nullable|string',
+        if ($validateActionPlan) {
+            $rules = array_merge($rules, [
+                'why_one' => 'required|string',
+                'why_two' => 'required|string',
+                'why_three' => 'required|string',
+                'why_four' => 'nullable|string',
+                'why_five' => 'nullable|string',
+                'root_cause' => 'required|string',
+                'analyzed_by' => 'required|string|max:255',
 
-            'preventive_action_one' => 'required|string',
-            'preventive_action_two' => 'nullable|string',
-            'preventive_action_three' => 'nullable|string',
+                'corrective_action_one' => 'required|string',
+                'corrective_action_two' => 'nullable|string',
+                'corrective_action_three' => 'nullable|string',
 
-            'notes' => 'nullable|string',
-            'auditee_name' => 'nullable|string|max:255',
-            'auditee_superior_name' => 'nullable|string|max:255',
+                'preventive_action_one' => 'required|string',
+                'preventive_action_two' => 'nullable|string',
+                'preventive_action_three' => 'nullable|string',
 
-            'root_cause_photo.*' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
-            'corrective_path_one' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
-            'corrective_path_two' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
-            'corrective_path_three' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
-            'preventive_path_one' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
-            'preventive_path_two' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
-            'preventive_path_three' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
-        ]);
+                'notes' => 'nullable|string',
+                'auditee_name' => 'nullable|string|max:255',
+                'auditee_superior_name' => 'nullable|string|max:255',
+
+                'root_cause_photo.*' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+                'corrective_path_one' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+                'corrective_path_two' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+                'corrective_path_three' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+                'preventive_path_one' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+                'preventive_path_two' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+                'preventive_path_three' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+            ]);
+        }
+
+        return $request->validate($rules);
     }
 
     private function processAllUploads(Request $request, $existingAudit = null): array
@@ -336,7 +408,7 @@ class ExternalAuditController extends Controller
         return $uploadedPaths;
     }
 
-    private function mapAuditData(array $validated, array $uploadedPaths): array
+    private function mapFindingData(array $validated): array
     {
         return [
             'finding_category' => $validated['finding_category'] ?? null,
@@ -353,7 +425,12 @@ class ExternalAuditController extends Controller
 
             'clause_text' => $validated['clause_text'] ?? null,
             'finding' => $validated['finding'] ?? null,
+        ];
+    }
 
+    private function mapActionPlanData(array $validated, array $uploadedPaths): array
+    {
+        return [
             'why_one' => $validated['why_one'] ?? null,
             'why_two' => $validated['why_two'] ?? null,
             'why_three' => $validated['why_three'] ?? null,
