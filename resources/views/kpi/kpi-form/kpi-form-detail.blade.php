@@ -262,7 +262,7 @@
                             $actualList = [];
                             $targetList = [];
                             foreach (['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as $m) {
-                                $actualList[] = ($calculatedActuals[$m] !== null) ? (float) $calculatedActuals[$m] : null;
+                                $actualList[] = ($calculatedActuals[$m] !== null) ? $parseLocalNum($calculatedActuals[$m]) : null;
                                 $mTargetVal = ($isCustomMonthlyTarget && isset($monthlyTargetsMap[$m]))
                                     ? $parseLocalNum($monthlyTargetsMap[$m])
                                     : $parseLocalNum($kpi->target);
@@ -283,9 +283,9 @@
                             <tr>
                                 <th class="p-3 border-r border-slate-200 whitespace-nowrap">Bulan / Component</th>
                                 @foreach(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as $m)
-                                    <th class="p-3 text-center border-r border-slate-200">{{ $m }}</th>
+                                    <th class="p-3 text-center border-r border-slate-200 min-w-[115px] whitespace-nowrap">{{ $m }}</th>
                                 @endforeach
-                                <th class="p-3 text-center font-bold">{{ ($kpi->result === 'Average') ? 'Average' : 'Total' }}</th>
+                                <th class="p-3 text-center font-bold min-w-[100px] whitespace-nowrap">{{ ($kpi->result === 'Average') ? 'Average' : 'Total' }}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -303,7 +303,7 @@
                                             : $parseLocalNum($kpi->target);
                                         $targetSum += $curTargetVal;
                                     @endphp
-                                    <td class="p-3 text-center border-r border-slate-200">
+                                    <td class="p-3 text-center border-r border-slate-200 whitespace-nowrap">
                                         {{ $formatNumWithUnit($curTargetVal) }}
                                     </td>
                                 @endforeach
@@ -312,7 +312,7 @@
                                         ? ($isCustomMonthlyTarget ? ($targetSum / 12) : ($parseLocalNum($kpi->target)))
                                         : $targetSum;
                                 @endphp
-                                <td class="p-3 text-center">
+                                <td class="p-3 text-center whitespace-nowrap">
                                     {{ $formatNumWithUnit($targetFinal) }}
                                 </td>
                             </tr>
@@ -347,7 +347,7 @@
                                                     $hasComp = true;
                                                     $compCount++;
                                                 @endphp
-                                                <td class="p-3 text-center border-r border-slate-200 font-normal text-slate-700">
+                                                <td class="p-3 text-center border-r border-slate-200 font-normal text-slate-700 whitespace-nowrap">
                                                     {{ $formatCompNum($compVal) }}
                                                 </td>
                                             @else
@@ -357,7 +357,7 @@
                                         @php
                                             $compFinal = $hasComp ? (($kpi->result === 'Average') ? ($compCount > 0 ? ($compSum / $compCount) : 0) : $compSum) : '';
                                         @endphp
-                                        <td class="p-3 text-center font-semibold text-slate-700">
+                                        <td class="p-3 text-center font-semibold text-slate-700 whitespace-nowrap">
                                             {{ $compFinal !== '' ? $formatCompNum($compFinal) : '' }}
                                         </td>
                                     </tr>
@@ -382,7 +382,7 @@
                                             $actualCount++;
                                         }
                                     @endphp
-                                     <td class="p-3 text-center border-r border-slate-200">
+                                     <td class="p-3 text-center border-r border-slate-200 whitespace-nowrap">
                                          @if($act)
                                              @php
                                                  $hasInput = ($valVal !== null && $valVal !== '');
@@ -410,7 +410,7 @@
                                 @php
                                     $actualFinal = $hasActual ? (($kpi->result === 'Average') ? ($actualCount > 0 ? ($actualSum / $actualCount) : 0) : $actualSum) : '-';
                                 @endphp
-                                <td class="p-3 text-center">
+                                <td class="p-3 text-center whitespace-nowrap">
                                     {{ $actualFinal !== '-' ? $formatNumWithUnit($actualFinal) : '-' }}
                                 </td>
                             </tr>
@@ -437,7 +437,7 @@
                                          $isOvertime = !$isCustomMonthlyTarget && !$hasActVal && $isPastMonth;
                                      @endphp
                                      @if($hasActVal)
-                                         <td class="p-3 text-center border-r border-slate-200">
+                                         <td class="p-3 text-center border-r border-slate-200 whitespace-nowrap">
                                              @php
                                                  $curTargetForStatus = ($isCustomMonthlyTarget && isset($monthlyTargetsMap[$m]))
                                                      ? $parseLocalNum($monthlyTargetsMap[$m])
@@ -466,7 +466,7 @@
                                              @endif
                                          </td>
                                      @elseif($isOvertime)
-                                         <td class="p-3 text-center border-r border-slate-200">
+                                         <td class="p-3 text-center border-r border-slate-200 whitespace-nowrap">
                                              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-100 text-red-700 text-xs font-semibold shadow-xs" title="Overdue">
                                                  <i class="fa-regular fa-calendar-xmark text-[12px]"></i>
                                                  <span class="whitespace-nowrap">Overdue</span>

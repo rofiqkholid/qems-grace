@@ -682,7 +682,7 @@
             }
             
             const operator = '{!! html_entity_decode($activity->operator) !!}';
-            const targetVal = parseFloat('{{ filter_var($activity->master_target, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION) }}') || 0;
+            const targetVal = parseLocalNumber(@json($activity->master_target));
             const calcOperator = '{{ $activity->calc_operator ?: ($formula->calc_operator ?? "") }}';
             const bulan = '{{ $activity->bulan }}';
             const rawUnit = '{{ $activity->unit ?? "" }}'.trim();

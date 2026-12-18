@@ -1163,7 +1163,9 @@ class KPICompanyController extends Controller
             $status = null;
 
             if ($actualValInput !== null && $actualValInput !== '') {
-                $actValNum = (float) $actualValInput;
+                $actValNum = is_numeric($actualValInput)
+                    ? (float) $actualValInput
+                    : $this->parseLocalNumber($actualValInput);
                 $actualVal = number_format($actValNum, 2, ',', '');
                 
                 // Automatically calculate status based on actual, master_target, and operator
@@ -1190,8 +1192,8 @@ class KPICompanyController extends Controller
             }
 
             $wasAlreadyProblem = false;
-            if ($activity->actual !== null) {
-                $wasAlreadyProblem = ((float)filter_var($activity->actual, FILTER_SANITIZE_NUMBER_FLOAT, FILTER_FLAG_ALLOW_FRACTION) > 0);
+            if ($activity->actual !== null && $activity->actual !== '') {
+                $wasAlreadyProblem = ($this->parseLocalNumber($activity->actual) > 0);
             }
 
             DB::beginTransaction();
